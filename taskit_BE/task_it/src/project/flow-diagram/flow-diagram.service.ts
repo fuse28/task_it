@@ -36,7 +36,7 @@ export class FlowDiagramService {
       where: { id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.data !== undefined ? { data: dto.data } : {}),
+        ...(dto.data !== undefined ? { data: dto.data as object } : {}),
       },
     });
   }

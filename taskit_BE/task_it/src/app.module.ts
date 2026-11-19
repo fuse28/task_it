@@ -10,6 +10,7 @@ import { StageModule } from './project/stage/stage.module';
 import { TaskModule } from './project/task/task.module';
 import { CommentModule } from './project/comment/comment.module';
 import { FlowDiagramModule } from './project/flow-diagram/flow-diagram.module';
+import { DrawingModule } from './project/drawing/drawing.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { FlowDiagramModule } from './project/flow-diagram/flow-diagram.module';
     TaskModule,
     CommentModule,
     FlowDiagramModule,
+    DrawingModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],

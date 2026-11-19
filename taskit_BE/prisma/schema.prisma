@@ -43,6 +43,7 @@ model Project {
   team         User[]        @relation("ProjectTeam")
   section      Section[]
   flowDiagrams FlowDiagram[]
+  drawings     Drawing[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 }
@@ -100,6 +101,16 @@ model FlowDiagram {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   name      String
   data      Json     @default("{\"nodes\":[],\"edges\":[]}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Drawing {
+  id        Int      @id @default(autoincrement())
+  projectId Int
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  data      Json     @default("{}")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

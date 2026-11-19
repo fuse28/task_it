@@ -42,6 +42,21 @@ export class TaskController {
     );
   }
 
+  @Put(':id/move')
+  move(
+    @Param('id') id: string,
+    @Body('stageId') stageId: number,
+    @Body('position') position: number,
+    @Request() req,
+  ) {
+    return this.taskService.move(
+      Number(id),
+      Number(stageId),
+      Number(position),
+      req.user.id,
+    );
+  }
+
   @Put(':id')
   update(@Param('id') id: string, @Body() data: any, @Request() req) {
     return this.taskService.update(Number(id), data, req.user.id);

@@ -69,4 +69,15 @@ export class ProjectAccessService {
     }
     await this.assertProjectMember(userId, diagram.projectId);
   }
+
+  async assertDrawingMember(userId: number, drawingId: number) {
+    const drawing = await this.prisma.drawing.findUnique({
+      where: { id: drawingId },
+      select: { projectId: true },
+    });
+    if (!drawing) {
+      throw new NotFoundException('Drawing not found');
+    }
+    await this.assertProjectMember(userId, drawing.projectId);
+  }
 }

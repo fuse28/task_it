@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProjectAccessService } from '../project-access.service';
 
@@ -73,6 +73,58 @@ export class TaskService {
           : {}),
       },
       include: { assignees: { select: userSelect } },
+    });
+  }
+
+  /** Move a task to `stageId` at `position`, re-indexing both affected stages. */
+  async move(id: number, stageId: number, position: number, userId: number) {
+    await this.projectAccess.assertTaskMember(userId, id);
+    await this.projectAccess.assertStageMember(userId, stageId);
+
+    const [task, target] = await Promise.all([
+      this.prisma.task.findUniqueOrThrow({
+        where: { id },
+        select: { stageId: true, stage: { select: { section: { select: { projectId: true } } } } },
+      }),
+      this.prisma.stage.findUniqueOrThrow({
+        where: { id: stageId },
+        select: { section: { select: { projectId: true } } },
+      }),
+    ]);
+    if (task.stage.section.projectId !== target.section.projectId) {
+      throw new BadRequestException('Cannot move a task to another project');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const targetTasks = await tx.task.findMany({
+        where: { stageId, NOT: { id } },
+        orderBy: { position: 'asc' },
+        select: { id: true },
+      });
+      const index = Math.max(0, Math.min(position, targetTasks.length));
+      const ordered = targetTasks.map((t) => t.id);
+      ordered.splice(index, 0, id);
+
+      await tx.task.update({ where: { id }, data: { stageId } });
+      await Promise.all(
+        ordered.map((taskId, i) =>
+          tx.task.update({ where: { id: taskId }, data: { position: i } }),
+        ),
+      );
+
+      if (task.stageId !== stageId) {
+        const sourceTasks = await tx.task.findMany({
+          where: { stageId: task.stageId },
+          orderBy: { position: 'asc' },
+          select: { id: true },
+        });
+        await Promise.all(
+          sourceTasks.map((t, i) =>
+            tx.task.update({ where: { id: t.id }, data: { position: i } }),
+          ),
+        );
+      }
+      return { id, stageId, position: index };
     });
   }
 

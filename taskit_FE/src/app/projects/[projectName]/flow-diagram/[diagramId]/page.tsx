@@ -1,19 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   ReactFlow,
   Background,
+  BackgroundVariant,
   Controls,
   MiniMap,
+  Panel,
+  ConnectionMode,
+  ConnectionLineType,
+  MarkerType,
   addEdge,
+  reconnectEdge,
   useNodesState,
   useEdgesState,
   type Connection,
   type Edge,
   type Node,
+  type EdgeMarker,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
@@ -27,10 +34,49 @@ import {
   useUpdateFlowDiagram,
   useDeleteFlowDiagram,
 } from "../hooks/useFlowDiagrams";
-import FlowStepNode from "../components/FlowStepNode";
-import { ArrowLeftIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import FlowStepNode, { type FlowStepNodeData } from "../components/FlowStepNode";
+import FlowEdge from "../components/FlowEdge";
+import {
+  EdgeInspector,
+  NodeInspector,
+  type ArrowMode,
+} from "../components/FlowInspector";
+import {
+  GRID_SIZE,
+  SHAPES,
+  type EdgePathType,
+  type FlowEdgeData,
+  type FlowShape,
+  type Point,
+} from "../components/flowConfig";
+import { ShapePicker } from "../components/ShapePicker";
+import { CustomShapeDialog, normalizePoints } from "../components/CustomShapeDialog";
+import { ArrowLeftIcon, GridIcon, Trash2Icon } from "lucide-react";
 
 const nodeTypes = { step: FlowStepNode };
+const edgeTypes = { flow: FlowEdge };
+
+const DEFAULT_ARROW_COLOR = "#94a3b8";
+
+function arrowMarker(color?: string | null): EdgeMarker {
+  return {
+    type: MarkerType.ArrowClosed,
+    width: 18,
+    height: 18,
+    color: color ?? DEFAULT_ARROW_COLOR,
+  };
+}
+
+const CUSTOM_STORAGE_KEY = "flow-custom-shapes";
+
+function customSize(aspect: number) {
+  return { width: 160, height: Math.min(240, Math.max(56, Math.round(160 * aspect))) };
+}
+
+function shapeSize(shape: FlowShape) {
+  const s = SHAPES.find((x) => x.id === shape) ?? SHAPES[0];
+  return { width: s.width, height: s.height };
+}
 
 export default function FlowDiagramEditorPage() {
   const isAuthenticated = useRequireAuth();
@@ -47,43 +93,88 @@ export default function FlowDiagramEditorPage() {
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [snap, setSnap] = useState(true);
+  const [customShapes, setCustomShapes] = useState<Point[][]>([]);
+  const [customDialog, setCustomDialog] = useState<
+    null | { mode: "new" } | { mode: "edit"; nodeId: string; points: Point[] }
+  >(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(CUSTOM_STORAGE_KEY);
+      if (raw) setCustomShapes(JSON.parse(raw));
+    } catch {
+      /* ignore unavailable storage */
+    }
+  }, []);
   const hydrated = useRef(false);
   const saveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleLabelChange = useCallback(
-    (nodeId: string, label: string) => {
-      setNodes((nds) =>
-        nds.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, label } } : n))
-      );
-    },
-    [setNodes]
-  );
 
   useEffect(() => {
     if (diagram && !hydrated.current) {
       hydrated.current = true;
-      const loadedNodes = (diagram.data?.nodes ?? []).map((n) => ({
-        ...n,
-        type: n.type ?? "step",
-        data: { ...n.data, onLabelChange: handleLabelChange },
-      }));
+      const loadedNodes = (diagram.data?.nodes ?? []).map((n) => {
+        const data = (n.data ?? {}) as FlowStepNodeData;
+        const size =
+          data.shape === "custom" && data.points?.length
+            ? customSize(normalizePoints(data.points).aspect)
+            : shapeSize(data.shape ?? "rounded");
+        return {
+          ...n,
+          type: "step",
+          width: n.width ?? size.width,
+          height: n.height ?? size.height,
+          data: {
+            label: data.label,
+            shape: data.shape,
+            color: data.color,
+            points: data.points,
+          },
+        } as Node;
+      });
+      const loadedEdges = (diagram.data?.edges ?? []).map((e) => {
+        const data = (e.data ?? {}) as FlowEdgeData;
+        return {
+          ...e,
+          type: "flow",
+          markerEnd: e.markerEnd ?? arrowMarker(data.color),
+          data: { pathType: "smoothstep", ...data },
+        } as Edge;
+      });
       setNodes(loadedNodes);
-      setEdges(diagram.data?.edges ?? []);
+      setEdges(loadedEdges);
     }
-  }, [diagram, handleLabelChange, setNodes, setEdges]);
+  }, [diagram, setNodes, setEdges]);
 
   useEffect(() => {
     if (!hydrated.current) return;
     if (saveTimeout.current) clearTimeout(saveTimeout.current);
     saveTimeout.current = setTimeout(() => {
-      const serializableNodes = nodes.map(({ id: nodeId, type, position, data }) => ({
-        id: nodeId,
-        type,
-        position,
-        data: { label: (data as { label: string }).label },
+      const serializableNodes = nodes.map((n) => {
+        const d = n.data as FlowStepNodeData;
+        return {
+          id: n.id,
+          type: n.type,
+          position: n.position,
+          width: n.width ?? n.measured?.width,
+          height: n.height ?? n.measured?.height,
+          data: { label: d.label, shape: d.shape, color: d.color, points: d.points },
+        };
+      });
+      const serializableEdges = edges.map((e) => ({
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        sourceHandle: e.sourceHandle,
+        targetHandle: e.targetHandle,
+        type: e.type,
+        animated: e.animated,
+        markerEnd: e.markerEnd,
+        markerStart: e.markerStart,
+        data: e.data,
       }));
       updateDiagram.mutate(
-        { data: { nodes: serializableNodes as Node[], edges } },
+        { data: { nodes: serializableNodes as Node[], edges: serializableEdges as Edge[] } },
         { onError: () => toast.error("Failed to save changes") }
       );
     }, 800);
@@ -95,21 +186,152 @@ export default function FlowDiagramEditorPage() {
 
   const onConnect = useCallback(
     (connection: Connection) =>
-      setEdges((eds) => addEdge({ ...connection, animated: true }, eds)),
+      setEdges((eds) =>
+        addEdge(
+          {
+            ...connection,
+            type: "flow",
+            markerEnd: arrowMarker(),
+            data: { pathType: "smoothstep" } satisfies FlowEdgeData,
+          },
+          eds
+        )
+      ),
     [setEdges]
   );
 
-  function addStep() {
+  const onReconnect = useCallback(
+    (oldEdge: Edge, newConnection: Connection) =>
+      setEdges((eds) => reconnectEdge(oldEdge, newConnection, eds)),
+    [setEdges]
+  );
+
+  function addShape(shape: FlowShape, custom?: { points: Point[]; aspect: number }) {
+    const meta = custom
+      ? { ...customSize(custom.aspect), label: "Custom" }
+      : (SHAPES.find((s) => s.id === shape) ?? SHAPES[0]);
     const newId = `node-${Date.now()}`;
     setNodes((nds) => [
-      ...nds,
+      ...nds.map((n) => (n.selected ? { ...n, selected: false } : n)),
       {
         id: newId,
         type: "step",
+        selected: true,
         position: { x: 120 + Math.random() * 200, y: 120 + Math.random() * 200 },
-        data: { label: "New step", onLabelChange: handleLabelChange },
+        width: meta.width,
+        height: meta.height,
+        data: { label: meta.label, shape, points: custom?.points },
       },
     ]);
+  }
+
+  const selectedNode = useMemo(() => nodes.find((n) => n.selected), [nodes]);
+  const selectedEdge = useMemo(
+    () => (selectedNode ? undefined : edges.find((e) => e.selected)),
+    [edges, selectedNode]
+  );
+
+  function patchNodeData(nodeId: string, patch: Partial<FlowStepNodeData>) {
+    setNodes((nds) =>
+      nds.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...patch } } : n))
+    );
+  }
+
+  function changeShape(nodeId: string, shape: FlowShape) {
+    const size = shapeSize(shape);
+    setNodes((nds) =>
+      nds.map((n) =>
+        n.id === nodeId
+          ? {
+              ...n,
+              width: size.width,
+              height: size.height,
+              data: { ...n.data, shape },
+            }
+          : n
+      )
+    );
+  }
+
+  function applyCustomToNode(nodeId: string, points: Point[], aspect: number) {
+    const size = customSize(aspect);
+    setNodes((nds) =>
+      nds.map((n) =>
+        n.id === nodeId
+          ? {
+              ...n,
+              width: size.width,
+              height: size.height,
+              data: { ...n.data, shape: "custom", points },
+            }
+          : n
+      )
+    );
+  }
+
+  function handleCustomSubmit(points: Point[], aspect: number, saveToLibrary: boolean) {
+    if (saveToLibrary) {
+      const next = [...customShapes, points];
+      setCustomShapes(next);
+      try {
+        localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+    }
+    if (customDialog?.mode === "edit") {
+      applyCustomToNode(customDialog.nodeId, points, aspect);
+    } else {
+      addShape("custom", { points, aspect });
+    }
+    setCustomDialog(null);
+  }
+
+  function duplicateNode(nodeId: string) {
+    setNodes((nds) => {
+      const src = nds.find((n) => n.id === nodeId);
+      if (!src) return nds;
+      return [
+        ...nds.map((n) => (n.id === nodeId ? { ...n, selected: false } : n)),
+        {
+          ...src,
+          id: `node-${Date.now()}`,
+          selected: true,
+          position: { x: src.position.x + 32, y: src.position.y + 32 },
+        },
+      ];
+    });
+  }
+
+  function deleteNode(nodeId: string) {
+    setNodes((nds) => nds.filter((n) => n.id !== nodeId));
+    setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
+  }
+
+  function patchEdge(edgeId: string, fn: (e: Edge) => Edge) {
+    setEdges((eds) => eds.map((e) => (e.id === edgeId ? fn(e) : e)));
+  }
+
+  function patchEdgeData(edgeId: string, patch: Partial<FlowEdgeData>) {
+    patchEdge(edgeId, (e) => ({ ...e, data: { ...e.data, ...patch } }));
+  }
+
+  function setArrow(edge: Edge, mode: ArrowMode) {
+    const color = (edge.data as FlowEdgeData | undefined)?.color;
+    patchEdge(edge.id, (e) => ({
+      ...e,
+      markerEnd: mode === "none" ? undefined : arrowMarker(color),
+      markerStart: mode === "both" ? arrowMarker(color) : undefined,
+    }));
+  }
+
+  function setEdgeColor(edge: Edge, color: string | null) {
+    patchEdge(edge.id, (e) => ({
+      ...e,
+      data: { ...e.data, color },
+      markerEnd: e.markerEnd ? arrowMarker(color) : undefined,
+      markerStart: e.markerStart ? arrowMarker(color) : undefined,
+    }));
   }
 
   function handleDelete() {
@@ -120,6 +342,9 @@ export default function FlowDiagramEditorPage() {
   }
 
   if (!isAuthenticated) return null;
+
+  const edgeData = (selectedEdge?.data ?? {}) as FlowEdgeData;
+  const nodeData = selectedNode?.data as FlowStepNodeData | undefined;
 
   return (
     <MainLayout>
@@ -145,9 +370,14 @@ export default function FlowDiagramEditorPage() {
             )}
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={addStep} disabled={isLoading}>
-              <PlusIcon className="size-4" />
-              Add Step
+            <Button
+              variant={snap ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setSnap((s) => !s)}
+              title="Snap to grid"
+            >
+              <GridIcon className="size-4" />
+              Snap
             </Button>
             <Button
               variant="ghost"
@@ -172,16 +402,100 @@ export default function FlowDiagramEditorPage() {
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              onReconnect={onReconnect}
               nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              defaultEdgeOptions={{ type: "flow" }}
+              connectionMode={ConnectionMode.Loose}
+              connectionLineType={ConnectionLineType.SmoothStep}
+              connectionRadius={28}
+              snapToGrid={snap}
+              snapGrid={[GRID_SIZE, GRID_SIZE]}
+              deleteKeyCode={["Backspace", "Delete"]}
+              multiSelectionKeyCode="Shift"
               fitView
             >
-              <Background />
+              <Background variant={BackgroundVariant.Dots} gap={GRID_SIZE} />
               <Controls />
-              <MiniMap />
+              <MiniMap pannable zoomable />
+
+              <Panel position="top-left">
+                <div className="flex w-[216px] flex-col gap-2 rounded-lg border border-border bg-card p-2.5 shadow-md">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Add a shape
+                  </p>
+                  <ShapePicker
+                    customShapes={customShapes}
+                    onPick={(shape) => addShape(shape)}
+                    onPickCustom={(points) =>
+                      addShape("custom", { points, aspect: normalizePoints(points).aspect })
+                    }
+                    onNewCustom={() => setCustomDialog({ mode: "new" })}
+                  />
+                </div>
+              </Panel>
+
+              {(selectedNode || selectedEdge) && (
+                <Panel position="top-right">
+                  {selectedNode && nodeData && (
+                    <NodeInspector
+                      shape={nodeData.shape ?? "rounded"}
+                      color={nodeData.color ?? null}
+                      customShapes={customShapes}
+                      onShape={(s) => changeShape(selectedNode.id, s)}
+                      onCustomShape={(pts) =>
+                        applyCustomToNode(selectedNode.id, pts, normalizePoints(pts).aspect)
+                      }
+                      onNewCustom={() => setCustomDialog({ mode: "new" })}
+                      onEditCustom={() =>
+                        setCustomDialog({
+                          mode: "edit",
+                          nodeId: selectedNode.id,
+                          points: nodeData.points ?? [],
+                        })
+                      }
+                      onColor={(c) => patchNodeData(selectedNode.id, { color: c })}
+                      onDuplicate={() => duplicateNode(selectedNode.id)}
+                      onDelete={() => deleteNode(selectedNode.id)}
+                    />
+                  )}
+                  {selectedEdge && (
+                    <EdgeInspector
+                      pathType={(edgeData.pathType ?? "smoothstep") as EdgePathType}
+                      arrow={
+                        selectedEdge.markerEnd && selectedEdge.markerStart
+                          ? "both"
+                          : selectedEdge.markerEnd
+                            ? "end"
+                            : "none"
+                      }
+                      dashed={!!edgeData.dashed}
+                      animated={!!selectedEdge.animated}
+                      color={edgeData.color ?? null}
+                      onPathType={(p) => patchEdgeData(selectedEdge.id, { pathType: p })}
+                      onArrow={(a) => setArrow(selectedEdge, a)}
+                      onDashed={(d) => patchEdgeData(selectedEdge.id, { dashed: d })}
+                      onAnimated={(a) =>
+                        patchEdge(selectedEdge.id, (e) => ({ ...e, animated: a }))
+                      }
+                      onColor={(c) => setEdgeColor(selectedEdge, c)}
+                      onDelete={() =>
+                        setEdges((eds) => eds.filter((e) => e.id !== selectedEdge.id))
+                      }
+                    />
+                  )}
+                </Panel>
+              )}
             </ReactFlow>
           )}
         </div>
       </div>
+      <CustomShapeDialog
+        open={customDialog !== null}
+        initialPoints={customDialog?.mode === "edit" ? customDialog.points : undefined}
+        onClose={() => setCustomDialog(null)}
+        onSubmit={handleCustomSubmit}
+      />
     </MainLayout>
   );
 }

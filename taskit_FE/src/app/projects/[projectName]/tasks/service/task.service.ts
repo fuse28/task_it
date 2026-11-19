@@ -38,6 +38,11 @@ export async function updateTask(
   return res.data;
 }
 
+export async function moveTask(taskId: number, stageId: number, position: number) {
+  const res = await API.put(`/tasks/${taskId}/move`, { stageId, position });
+  return res.data;
+}
+
 export async function createComment(
   taskId: number,
   content: string,

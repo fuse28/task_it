@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { PlusIcon } from "lucide-react";
-import TaskCard from "./TaskCard";
+import { useDroppable } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import SortableTaskCard from "./SortableTaskCard";
 import { InlineEditableText } from "@/components/InlineEditableText";
 import type { TaskSummary } from "../types";
 
@@ -20,6 +22,10 @@ interface Props {
 }
 
 export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameStage }: Props) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `stage-${stage.id}`,
+    data: { type: "stage", stageId: stage.id },
+  });
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
 
@@ -32,7 +38,12 @@ export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameSta
   }
 
   return (
-    <div className="flex w-64 shrink-0 flex-col gap-2 rounded-xl bg-muted p-3">
+    <div
+      ref={setNodeRef}
+      className={`flex w-64 shrink-0 flex-col gap-2 rounded-xl bg-muted p-3 transition-shadow ${
+        isOver ? "ring-2 ring-primary/40" : ""
+      }`}
+    >
       <div className="mb-1 flex items-center justify-between gap-2">
         <InlineEditableText
           value={stage.title}
@@ -45,11 +56,21 @@ export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameSta
         </span>
       </div>
 
-      <div className="flex flex-col gap-2">
-        {stage.tasks.map((task) => (
-          <TaskCard key={task.id} task={task} onClick={() => onTaskClick(task.id)} />
-        ))}
-      </div>
+      <SortableContext
+        items={stage.tasks.map((t) => `task-${t.id}`)}
+        strategy={verticalListSortingStrategy}
+      >
+        <div className="flex min-h-10 flex-col gap-2">
+          {stage.tasks.map((task) => (
+            <SortableTaskCard
+              key={task.id}
+              task={task}
+              stageId={stage.id}
+              onClick={() => onTaskClick(task.id)}
+            />
+          ))}
+        </div>
+      </SortableContext>
 
       {adding ? (
         <div className="mt-1 flex flex-col gap-1">
