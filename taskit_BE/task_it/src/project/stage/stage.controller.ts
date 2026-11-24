@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { StageService } from './stage.service';
+import { MovePositionDto, UpdateTitleDto } from './stage.dto';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 
 @UseGuards(JwtAuthGuard)
@@ -31,8 +32,17 @@ export class StageController {
     return this.stageService.create(Number(sectionId), title, req.user.id);
   }
 
+  @Put(':id/move')
+  move(
+    @Param('id') id: string,
+    @Body() dto: MovePositionDto,
+    @Request() req,
+  ) {
+    return this.stageService.move(Number(id), dto.position, req.user.id);
+  }
+
   @Put(':id')
-  update(@Param('id') id: string, @Body() data: any, @Request() req) {
+  update(@Param('id') id: string, @Body() data: UpdateTitleDto, @Request() req) {
     return this.stageService.update(Number(id), data, req.user.id);
   }
 

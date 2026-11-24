@@ -17,6 +17,9 @@ export interface TaskSummary {
   id: number;
   title: string;
   description?: string;
+  dueDate?: string | null;
+  priority?: string;
+  labels?: string[];
   assignees: TeamMember[];
 }
 

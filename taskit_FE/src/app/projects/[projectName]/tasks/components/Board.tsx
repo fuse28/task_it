@@ -12,7 +12,9 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
 import TaskCard from "./TaskCard";
+import { useBoardMutations } from "../../hooks/useBoardMutations";
 import { useMoveTask } from "../../hooks/useMoveTask";
 import { toast } from "sonner";
 import { PlusIcon } from "lucide-react";
@@ -47,6 +49,8 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
   const updateStage = useUpdateStage(projectId);
   const createTask = useCreateTask(projectId);
   const moveTask = useMoveTask(projectId);
+  const { removeStage, removeSection, reorderStage, reorderSection } =
+    useBoardMutations(projectId);
 
   const [activeSectionId, setActiveSectionId] = useState<number | null>(null);
   const [addingStage, setAddingStage] = useState(false);
@@ -63,7 +67,8 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
   );
 
   useEffect(() => {
-    if (!activeSectionId && sections.length > 0) {
+    const stillExists = sections.some((s: Section) => s.id === activeSectionId);
+    if (!stillExists && sections.length > 0) {
       setActiveSectionId(sections[0].id);
     }
   }, [sections, activeSectionId]);
@@ -99,7 +104,25 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     return null;
   }
 
+  const dragKind = (id: string | number) => String(id).split("-")[0];
+
+  function handleDeleteStage(stageId: number) {
+    const count = items[stageId]?.length ?? 0;
+    const note = count > 0 ? ` and its ${count} task${count === 1 ? "" : "s"}` : "";
+    if (!window.confirm(`Delete this stage${note}? This cannot be undone.`)) return;
+    removeStage.mutate(stageId, { onError: () => toast.error("Failed to delete stage") });
+  }
+
+  function handleDeleteSection(sectionId: number) {
+    const section = sections.find((s: Section) => s.id === sectionId);
+    const count = section?.stages.reduce((n: number, st: Stage) => n + st.tasks.length, 0) ?? 0;
+    const note = count > 0 ? ` and all ${count} task${count === 1 ? "" : "s"} in it` : "";
+    if (!window.confirm(`Delete section "${section?.title}"${note}? This cannot be undone.`)) return;
+    removeSection.mutate(sectionId, { onError: () => toast.error("Failed to delete section") });
+  }
+
   function handleDragStart(e: DragStartEvent) {
+    if (dragKind(e.active.id) !== "task") return;
     dragging.current = true;
     const stageId = findStageOf(e.active.id);
     if (stageId === null) return;
@@ -112,7 +135,8 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
   // Moving into a different stage happens live, while hovering.
   function handleDragOver(e: DragOverEvent) {
     const { active, over } = e;
-    if (!over) return;
+    if (!over || dragKind(active.id) !== "task") return;
+    if (String(over.id).startsWith("section-")) return;
     const from = findStageOf(active.id);
     const to = findStageOf(over.id);
     if (from === null || to === null || from === to) return;
@@ -136,6 +160,35 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
 
   function handleDragEnd(e: DragEndEvent) {
     const { active, over } = e;
+    const kind = dragKind(active.id);
+
+    if (kind === "stage" && over) {
+      const from = Number(String(active.id).slice(6));
+      const overStage = findStageOf(over.id);
+      const stages = activeSection?.stages ?? [];
+      const to = stages.findIndex((st) => st.id === overStage);
+      if (to >= 0 && stages[to].id !== from) {
+        reorderStage.mutate(
+          { stageId: from, position: to },
+          { onError: () => toast.error("Failed to reorder stage") }
+        );
+      }
+      return;
+    }
+    if (kind === "section") {
+      if (over && String(over.id).startsWith("section-") && over.id !== active.id) {
+        const from = Number(String(active.id).slice(8));
+        const to = sections.findIndex((s: Section) => `section-${s.id}` === String(over.id));
+        if (to >= 0) {
+          reorderSection.mutate(
+            { sectionId: from, position: to },
+            { onError: () => toast.error("Failed to reorder section") }
+          );
+        }
+      }
+      return;
+    }
+
     const origin = dragOrigin.current;
     dragging.current = false;
     dragOrigin.current = null;
@@ -143,6 +196,26 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     if (!origin) return;
 
     const taskId = taskIdOf(active.id);
+
+    // Dropped on another section tab: move to the end of that section's first stage.
+    if (over && String(over.id).startsWith("section-") && Number(String(over.id).slice(8)) !== activeSectionId) {
+      const targetSection = sections.find(
+        (s: Section) => s.id === Number(String(over.id).slice(8))
+      );
+      const targetStage = targetSection?.stages[0];
+      if (!targetStage) {
+        toast.error("Add a stage to that section first");
+        setItems(itemsFromSection());
+        return;
+      }
+      moveTask.mutate(
+        { taskId, stageId: targetStage.id, position: targetStage.tasks.length },
+        { onError: () => toast.error("Failed to move task") }
+      );
+      toast.success(`Moved to ${targetSection.title}`);
+      return;
+    }
+
     const stageId = findStageOf(active.id);
     if (stageId === null) return;
     let list = items[stageId];
@@ -211,12 +284,21 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
   }
 
   return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCorners}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDragEnd={handleDragEnd}
+      onDragCancel={handleDragCancel}
+    >
     <div className="flex flex-col gap-6">
       <SectionTabs
         sections={sections}
         activeSectionId={activeSectionId}
         onSelect={setActiveSectionId}
         onAdd={handleAddSection}
+        onDelete={handleDeleteSection}
       />
 
       {sections.length === 0 && (
@@ -228,15 +310,11 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
       )}
 
       {activeSection && (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCorners}
-          onDragStart={handleDragStart}
-          onDragOver={handleDragOver}
-          onDragEnd={handleDragEnd}
-          onDragCancel={handleDragCancel}
-        >
         <div className="flex gap-4 overflow-x-auto pb-4">
+          <SortableContext
+            items={activeSection.stages.map((st) => `stage-${st.id}`)}
+            strategy={horizontalListSortingStrategy}
+          >
           {activeSection.stages.map((stage) => (
             <StageColumn
               key={stage.id}
@@ -244,8 +322,10 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
               onAddTask={handleAddTask}
               onTaskClick={setSelectedTaskId}
               onRenameStage={handleRenameStage}
+              onDeleteStage={handleDeleteStage}
             />
           ))}
+          </SortableContext>
 
           {addingStage ? (
             <div className="flex w-64 shrink-0 flex-col gap-2 rounded-xl bg-muted p-3">
@@ -285,15 +365,15 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
             </button>
           )}
         </div>
-        <DragOverlay>
-          {activeTask ? (
-            <div className="rotate-2 cursor-grabbing">
-              <TaskCard task={activeTask} onClick={() => {}} />
-            </div>
-          ) : null}
-        </DragOverlay>
-        </DndContext>
       )}
+
+      <DragOverlay>
+        {activeTask ? (
+          <div className="rotate-2 cursor-grabbing">
+            <TaskCard task={activeTask} onClick={() => {}} />
+          </div>
+        ) : null}
+      </DragOverlay>
 
       <TaskDetailModal
         taskId={selectedTaskId}
@@ -302,5 +382,6 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
         onOpenChange={(open) => !open && setSelectedTaskId(null)}
       />
     </div>
+    </DndContext>
   );
 }

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProjectAccessService } from '../project-access.service';
+import { UpdateTitleDto } from './stage.dto';
 
 @Injectable()
 export class StageService {
@@ -36,11 +37,35 @@ export class StageService {
     });
   }
 
-  async update(id: number, data: any, userId: number) {
+  async update(id: number, data: UpdateTitleDto, userId: number) {
     await this.projectAccess.assertStageMember(userId, id);
     return this.prisma.stage.update({
       where: { id },
-      data,
+      data: { ...(data.title !== undefined ? { title: data.title } : {}) },
+    });
+  }
+
+  /** Reorder a stage inside its section, re-indexing its siblings. */
+  async move(id: number, position: number, userId: number) {
+    await this.projectAccess.assertStageMember(userId, id);
+    const stage = await this.prisma.stage.findUniqueOrThrow({
+      where: { id },
+      select: { sectionId: true },
+    });
+    return this.prisma.$transaction(async (tx) => {
+      const siblings = await tx.stage.findMany({
+        where: { sectionId: stage.sectionId, NOT: { id } },
+        orderBy: { position: 'asc' },
+        select: { id: true },
+      });
+      const ordered = siblings.map((s) => s.id);
+      ordered.splice(Math.min(position, ordered.length), 0, id);
+      await Promise.all(
+        ordered.map((stageId, i) =>
+          tx.stage.update({ where: { id: stageId }, data: { position: i } }),
+        ),
+      );
+      return { id, position: ordered.indexOf(id) };
     });
   }
 

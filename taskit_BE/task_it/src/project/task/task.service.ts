@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProjectAccessService } from '../project-access.service';
+import { UpdateTaskDto } from './task.dto';
 
 const userSelect = { id: true, name: true, email: true };
 
@@ -56,18 +57,17 @@ export class TaskService {
     });
   }
 
-  async update(
-    id: number,
-    data: { title?: string; description?: string; assigneeIds?: number[] },
-    userId: number,
-  ) {
+  async update(id: number, data: UpdateTaskDto, userId: number) {
     await this.projectAccess.assertTaskMember(userId, id);
-    const { assigneeIds, ...rest } = data;
+    const { assigneeIds, dueDate, ...rest } = data;
 
     return this.prisma.task.update({
       where: { id },
       data: {
         ...rest,
+        ...(dueDate !== undefined
+          ? { dueDate: dueDate === null ? null : new Date(dueDate) }
+          : {}),
         ...(assigneeIds
           ? { assignees: { set: assigneeIds.map((memberId) => ({ id: memberId })) } }
           : {}),

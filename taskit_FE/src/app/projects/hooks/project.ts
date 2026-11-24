@@ -2,19 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createProject,
   deleteProject,
-  getAllUsers,
   getProjects,
   updateProject,
 } from "../service/project.service";
-
-export const useAllUsers = (enabled = true) => {
-  return useQuery({
-    queryKey: ["users", "all"],
-    queryFn: getAllUsers,
-    enabled,
-    staleTime: 1000 * 60 * 5,
-  });
-};
 
 export const useCreateProject = () => {
   const qc = useQueryClient();

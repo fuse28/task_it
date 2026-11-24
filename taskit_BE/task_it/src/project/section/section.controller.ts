@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SectionService } from './section.service';
+import { MovePositionDto, UpdateTitleDto } from './section.dto';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 
 @UseGuards(JwtAuthGuard)
@@ -31,8 +32,17 @@ export class SectionController {
     return this.sectionService.create(Number(projectId), title, req.user.id);
   }
 
+  @Put(':id/move')
+  move(
+    @Param('id') id: string,
+    @Body() dto: MovePositionDto,
+    @Request() req,
+  ) {
+    return this.sectionService.move(Number(id), dto.position, req.user.id);
+  }
+
   @Put(':id')
-  update(@Param('id') id: string, @Body() data: any, @Request() req) {
+  update(@Param('id') id: string, @Body() data: UpdateTitleDto, @Request() req) {
     return this.sectionService.update(Number(id), data, req.user.id);
   }
 

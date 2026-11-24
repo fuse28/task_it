@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { TaskService } from './task.service';
+import { UpdateTaskDto } from './task.dto';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 
 @UseGuards(JwtAuthGuard)
@@ -58,7 +59,7 @@ export class TaskController {
   }
 
   @Put(':id')
-  update(@Param('id') id: string, @Body() data: any, @Request() req) {
+  update(@Param('id') id: string, @Body() data: UpdateTaskDto, @Request() req) {
     return this.taskService.update(Number(id), data, req.user.id);
   }
 

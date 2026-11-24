@@ -1,11 +1,15 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 
 process.loadEnvFile();
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Drawings and diagrams are stored as JSON; the 100kb default is too small.
+  app.useBodyParser('json', { limit: '25mb' });
 
   // Enable CORS
   app.enableCors();

@@ -32,7 +32,14 @@ export async function getTask(taskId: number) {
 
 export async function updateTask(
   taskId: number,
-  data: { title?: string; description?: string; assigneeIds?: number[] }
+  data: {
+    title?: string;
+    description?: string;
+    assigneeIds?: number[];
+    dueDate?: string | null;
+    priority?: string;
+    labels?: string[];
+  }
 ) {
   const res = await API.put(`/tasks/${taskId}`, data);
   return res.data;
@@ -69,5 +76,35 @@ export async function updateComment(
 
 export async function deleteComment(commentId: number) {
   const res = await API.delete(`/comments/${commentId}`);
+  return res.data;
+}
+
+export async function deleteTask(taskId: number) {
+  const res = await API.delete(`/tasks/${taskId}`);
+  return res.data;
+}
+
+export async function deleteStage(stageId: number) {
+  const res = await API.delete(`/stages/${stageId}`);
+  return res.data;
+}
+
+export async function moveStage(stageId: number, position: number) {
+  const res = await API.put(`/stages/${stageId}/move`, { position });
+  return res.data;
+}
+
+export async function updateSection(sectionId: number, title: string) {
+  const res = await API.put(`/sections/${sectionId}`, { title });
+  return res.data;
+}
+
+export async function deleteSection(sectionId: number) {
+  const res = await API.delete(`/sections/${sectionId}`);
+  return res.data;
+}
+
+export async function moveSection(sectionId: number, position: number) {
+  const res = await API.put(`/sections/${sectionId}/move`, { position });
   return res.data;
 }

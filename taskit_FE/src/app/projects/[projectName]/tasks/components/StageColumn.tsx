@@ -1,9 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { PlusIcon } from "lucide-react";
-import { useDroppable } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { GripVerticalIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import SortableTaskCard from "./SortableTaskCard";
 import { InlineEditableText } from "@/components/InlineEditableText";
 import type { TaskSummary } from "../types";
@@ -19,13 +23,23 @@ interface Props {
   onAddTask: (stageId: number, title: string) => void;
   onTaskClick: (taskId: number) => void;
   onRenameStage: (stageId: number, title: string) => void;
+  onDeleteStage: (stageId: number) => void;
 }
 
-export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameStage }: Props) {
-  const { setNodeRef, isOver } = useDroppable({
-    id: `stage-${stage.id}`,
-    data: { type: "stage", stageId: stage.id },
-  });
+export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameStage, onDeleteStage }: Props) {
+  // Sortable = the column can be reordered (via the grip) and still accepts dropped tasks.
+  const {
+    setNodeRef,
+    setActivatorNodeRef,
+    attributes,
+    listeners,
+    transform,
+    transition,
+    isOver,
+    isDragging,
+    active,
+  } = useSortable({ id: `stage-${stage.id}`, data: { type: "stage", stageId: stage.id } });
+  const taskIsOver = isOver && active?.data.current?.type === "task";
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
 
@@ -40,11 +54,22 @@ export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameSta
   return (
     <div
       ref={setNodeRef}
-      className={`flex w-64 shrink-0 flex-col gap-2 rounded-xl bg-muted p-3 transition-shadow ${
-        isOver ? "ring-2 ring-primary/40" : ""
-      }`}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`group/stage flex w-64 shrink-0 flex-col gap-2 rounded-xl bg-muted p-3 transition-shadow ${
+        taskIsOver ? "ring-2 ring-primary/40" : ""
+      } ${isDragging ? "opacity-60" : ""}`}
     >
-      <div className="mb-1 flex items-center justify-between gap-2">
+      <div className="mb-1 flex items-center justify-between gap-1">
+        <button
+          ref={setActivatorNodeRef}
+          type="button"
+          aria-label="Drag to reorder stage"
+          className="shrink-0 cursor-grab touch-none text-muted-foreground hover:text-foreground"
+          {...attributes}
+          {...listeners}
+        >
+          <GripVerticalIcon className="size-4" />
+        </button>
         <InlineEditableText
           value={stage.title}
           onSave={(next) => onRenameStage(stage.id, next)}
@@ -54,6 +79,14 @@ export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameSta
         <span className="shrink-0 rounded-full bg-background px-2 py-0.5 text-xs text-muted-foreground">
           {stage.tasks.length}
         </span>
+        <button
+          type="button"
+          aria-label="Delete stage"
+          onClick={() => onDeleteStage(stage.id)}
+          className="shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover/stage:opacity-100"
+        >
+          <Trash2Icon className="size-3.5" />
+        </button>
       </div>
 
       <SortableContext

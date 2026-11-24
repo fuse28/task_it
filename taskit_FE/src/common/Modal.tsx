@@ -1,7 +1,4 @@
-import {
-  useAllUsers,
-  useCreateProject,
-} from "@/app/projects/hooks/project";
+import { useCreateProject } from "@/app/projects/hooks/project";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,19 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MultiSelect } from "@/components/ui/multi-select";
-import { Controller, useForm } from "react-hook-form";
-
-interface User {
-  id: string;
-  name?: string;
-  email: string;
-}
-
-interface TeamOption {
-  value: string;
-  label: string;
-}
+import { useForm } from "react-hook-form";
 
 export default function CreateProjectModal({
   visible,
@@ -34,17 +19,10 @@ export default function CreateProjectModal({
   visible: boolean;
   setVisible: (visible: boolean) => void;
 }) {
-  const { data: users = [], isLoading: usersLoading } = useAllUsers(visible);
   const { mutateAsync: createProject, isPending } = useCreateProject();
-  const teamOptions: TeamOption[] = users.map((user: User) => ({
-    value: user.id,
-    label: user.name || user.email,
-  }));
-
   type FormValues = {
     projectName: string;
     projectDescription: string;
-    projectTeam: TeamOption[];
   };
 
   const {
@@ -52,12 +30,10 @@ export default function CreateProjectModal({
     handleSubmit,
     formState: { errors },
     reset,
-    control,
   } = useForm<FormValues>({
     defaultValues: {
       projectName: "",
       projectDescription: "",
-      projectTeam: [],
     },
     mode: "onSubmit",
   });
@@ -67,7 +43,6 @@ export default function CreateProjectModal({
       await createProject({
         name: values.projectName,
         description: values.projectDescription,
-        teamMemberIds: values.projectTeam.map((item) => item.value),
       });
       setVisible(false);
       reset();
@@ -108,24 +83,9 @@ export default function CreateProjectModal({
                   {...register("projectDescription")}
                 />
               </div>
-              <div className="grid gap-3">
-                <Label htmlFor="username-1">Team (optional)</Label>
-                <Controller
-                  control={control}
-                  name="projectTeam"
-                  render={({ field: { value, onChange } }) => (
-                    <MultiSelect
-                      options={teamOptions}
-                      value={value ?? []}
-                      onValueChange={onChange}
-                      placeholder={usersLoading ? "Loading team members..." : "Add teammates"}
-                    />
-                  )}
-                />
-                <p className="text-xs text-muted-foreground">
-                  You&apos;re added automatically. Only people on the team can see this project.
-                </p>
-              </div>
+              <p className="text-xs text-muted-foreground">
+                You&apos;re added automatically. Invite teammates by email from the project page.
+              </p>
             </div>
             <DialogFooter className="mt-5">
               <DialogClose asChild>

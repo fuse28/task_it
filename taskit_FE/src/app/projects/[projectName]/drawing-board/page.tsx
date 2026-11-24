@@ -10,9 +10,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useProject } from "../hooks/useProject";
-import { useDrawings } from "./hooks/useDrawings";
+import { toast } from "sonner";
+import { useDeleteDrawing, useDrawings } from "./hooks/useDrawings";
 import { CreateDrawingModal } from "./components/CreateDrawingModal";
-import { PencilRulerIcon, PlusIcon } from "lucide-react";
+import { PencilRulerIcon, PlusIcon, Trash2Icon } from "lucide-react";
 
 export default function DrawingBoardListPage() {
   const isAuthenticated = useRequireAuth();
@@ -23,6 +24,15 @@ export default function DrawingBoardListPage() {
     project?.id ?? 0
   );
   const [createOpen, setCreateOpen] = useState(false);
+  const deleteDrawing = useDeleteDrawing(project?.id ?? 0);
+
+  function handleDelete(id: number, name: string) {
+    if (!window.confirm(`Delete "${name}"? This cannot be undone.`)) return;
+    deleteDrawing.mutate(id, {
+      onSuccess: () => toast.success("Drawing deleted"),
+      onError: () => toast.error("Failed to delete drawing"),
+    });
+  }
 
   if (!isAuthenticated) return null;
 
@@ -66,7 +76,7 @@ export default function DrawingBoardListPage() {
             {drawings.map((drawing) => (
               <Card
                 key={drawing.id}
-                className="cursor-pointer transition-shadow hover:shadow-md"
+                className="group cursor-pointer transition-shadow hover:shadow-md"
                 onClick={() =>
                   router.push(`/projects/${projectName}/drawing-board/${drawing.id}`)
                 }
@@ -75,12 +85,24 @@ export default function DrawingBoardListPage() {
                   <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
                     <PencilRulerIcon className="size-5 text-primary" />
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h3 className="truncate font-medium text-foreground">{drawing.name}</h3>
                     <p className="text-xs text-muted-foreground">
                       Updated {new Date(drawing.updatedAt).toLocaleDateString()}
                     </p>
                   </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                    aria-label={`Delete ${drawing.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete(drawing.id, drawing.name);
+                    }}
+                  >
+                    <Trash2Icon className="size-4 text-destructive" />
+                  </Button>
                 </CardContent>
               </Card>
             ))}

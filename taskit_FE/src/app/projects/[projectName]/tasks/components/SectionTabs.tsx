@@ -1,7 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { PlusIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 
 interface Section {
@@ -14,9 +20,68 @@ interface Props {
   activeSectionId: number | null;
   onSelect: (id: number) => void;
   onAdd: (title: string) => void;
+  onDelete: (id: number) => void;
 }
 
-export default function SectionTabs({ sections, activeSectionId, onSelect, onAdd }: Props) {
+function SectionTab({
+  section,
+  active,
+  onSelect,
+  onDelete,
+}: {
+  section: Section;
+  active: boolean;
+  onSelect: (id: number) => void;
+  onDelete: (id: number) => void;
+}) {
+  // Sortable: tabs can be reordered, and a dragged task can be dropped on a tab.
+  const { setNodeRef, attributes, listeners, transform, transition, isOver, isDragging, active: dragged } =
+    useSortable({ id: `section-${section.id}`, data: { type: "section" } });
+  const taskIsOver = isOver && !active && dragged?.data.current?.type === "task";
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn(
+        "group/tab flex items-center rounded-md",
+        taskIsOver && "bg-primary/15 ring-2 ring-primary/50",
+        isDragging && "opacity-60"
+      )}
+      {...attributes}
+      {...listeners}
+    >
+      <button
+        onClick={() => onSelect(section.id)}
+        className={cn(
+          "whitespace-nowrap px-3 py-2 text-sm transition-colors",
+          active
+            ? "border-b-2 border-primary font-semibold text-foreground"
+            : "text-muted-foreground hover:text-foreground"
+        )}
+      >
+        {section.title}
+      </button>
+      <button
+        type="button"
+        aria-label={`Delete section ${section.title}`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => onDelete(section.id)}
+        className="-ml-1 mr-1 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover/tab:opacity-100"
+      >
+        <XIcon className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+export default function SectionTabs({
+  sections,
+  activeSectionId,
+  onSelect,
+  onAdd,
+  onDelete,
+}: Props) {
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
 
@@ -30,20 +95,20 @@ export default function SectionTabs({ sections, activeSectionId, onSelect, onAdd
 
   return (
     <div className="flex items-center gap-2 overflow-x-auto border-b border-border pb-2">
-      {sections.map((section) => (
-        <button
-          key={section.id}
-          onClick={() => onSelect(section.id)}
-          className={cn(
-            "whitespace-nowrap px-3 py-2 text-sm transition-colors",
-            activeSectionId === section.id
-              ? "border-b-2 border-primary font-semibold text-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          {section.title}
-        </button>
-      ))}
+      <SortableContext
+        items={sections.map((s) => `section-${s.id}`)}
+        strategy={horizontalListSortingStrategy}
+      >
+        {sections.map((section) => (
+          <SectionTab
+            key={section.id}
+            section={section}
+            active={activeSectionId === section.id}
+            onSelect={onSelect}
+            onDelete={onDelete}
+          />
+        ))}
+      </SortableContext>
 
       {adding ? (
         <div className="ml-2 flex items-center gap-2">

@@ -5,14 +5,18 @@ import { toast } from "sonner";
 import { InlineEditableText } from "@/components/InlineEditableText";
 import { useUpdateProject } from "@/app/projects/hooks/project";
 import { slugify } from "@/lib/utils";
+import { AiPlanDialog } from "../../ai/components/AiPlanDialog";
+import { MembersDialog } from "../../members/components/MembersDialog";
+import type { TeamMember } from "../types";
 
 interface ProjectHeaderProps {
   projectId: number;
   name: string;
   description?: string;
+  team: TeamMember[];
 }
 
-export function ProjectHeader({ projectId, name, description }: ProjectHeaderProps) {
+export function ProjectHeader({ projectId, name, description, team }: ProjectHeaderProps) {
   const router = useRouter();
   const updateProject = useUpdateProject();
 
@@ -34,7 +38,8 @@ export function ProjectHeader({ projectId, name, description }: ProjectHeaderPro
   }
 
   return (
-    <div>
+    <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="min-w-0 flex-1">
       <InlineEditableText
         value={name}
         onSave={saveTitle}
@@ -49,6 +54,11 @@ export function ProjectHeader({ projectId, name, description }: ProjectHeaderPro
         rows={1}
         className="text-sm text-muted-foreground"
       />
+    </div>
+    <div className="flex items-center gap-2">
+      <AiPlanDialog projectId={projectId} />
+      <MembersDialog projectId={projectId} team={team} />
+    </div>
     </div>
   );
 }

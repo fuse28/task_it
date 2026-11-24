@@ -9,7 +9,14 @@ import {
 export function useUpdateTask(taskId: number, projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: { title?: string; description?: string; assigneeIds?: number[] }) =>
+    mutationFn: (data: {
+      title?: string;
+      description?: string;
+      assigneeIds?: number[];
+      dueDate?: string | null;
+      priority?: string;
+      labels?: string[];
+    }) =>
       updateTask(taskId, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["task", taskId] });

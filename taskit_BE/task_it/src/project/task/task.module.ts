@@ -8,5 +8,6 @@ import { ProjectAccessModule } from '../project-access.module';
   imports: [ProjectAccessModule],
   controllers: [TaskController],
   providers: [TaskService, PrismaService],
+  exports: [TaskService],
 })
 export class TaskModule {}

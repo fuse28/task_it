@@ -23,24 +23,12 @@ export class ProjectService {
       throw new BadRequestException(`Project "${dto.name}" already exists`);
     }
 
-    const teamMemberIds = Array.from(
-      new Set([...(dto.teamMemberIds ?? []), creatorId]),
-    );
-
-    const users = await this.prisma.user.findMany({
-      where: { id: { in: teamMemberIds } },
-      select: { id: true },
-    });
-
-    if (users.length !== teamMemberIds.length) {
-      throw new NotFoundException('One or more team members not found');
-    }
-
     const project = await this.prisma.project.create({
       data: {
         name: dto.name,
         description: dto.description || null,
-        team: { connect: teamMemberIds.map((id) => ({ id })) },
+        // Teammates join by accepting an emailed invitation.
+        team: { connect: { id: creatorId } },
       },
       include: {
         team: {

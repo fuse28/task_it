@@ -1,6 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import { toast } from "sonner";
+import { Trash2Icon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { PRIORITIES, toDateInputValue } from "../taskMeta";
+import { useBoardMutations } from "../../hooks/useBoardMutations";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/multi-select";
@@ -34,6 +47,8 @@ export function TaskDetailModal({ taskId, projectId, team, onOpenChange }: TaskD
   const createComment = useCreateComment(taskId ?? 0);
   const updateComment = useUpdateComment(taskId ?? 0);
   const deleteComment = useDeleteComment(taskId ?? 0);
+  const { removeTask } = useBoardMutations(projectId);
+  const [labelDraft, setLabelDraft] = useState("");
 
   const teamOptions: MultiSelectOption[] = team.map((member) => ({
     value: String(member.id),
@@ -63,6 +78,46 @@ export function TaskDetailModal({ taskId, projectId, team, onOpenChange }: TaskD
       { assigneeIds: next.map((option) => Number(option.value)) },
       { onError: () => toast.error("Failed to update assignees") }
     );
+  }
+
+  function saveDueDate(value: string) {
+    updateTask.mutate(
+      { dueDate: value ? new Date(value + "T00:00:00.000Z").toISOString() : null },
+      { onError: () => toast.error("Failed to update due date") }
+    );
+  }
+
+  function savePriority(value: string) {
+    updateTask.mutate(
+      { priority: value },
+      { onError: () => toast.error("Failed to update priority") }
+    );
+  }
+
+  function addLabel() {
+    const next = labelDraft.trim();
+    setLabelDraft("");
+    const current = task?.labels ?? [];
+    if (!next || current.includes(next)) return;
+    updateTask.mutate(
+      { labels: [...current, next] },
+      { onError: () => toast.error("Failed to add label") }
+    );
+  }
+
+  function removeLabel(label: string) {
+    updateTask.mutate(
+      { labels: (task?.labels ?? []).filter((l: string) => l !== label) },
+      { onError: () => toast.error("Failed to remove label") }
+    );
+  }
+
+  function handleDeleteTask() {
+    if (!window.confirm("Delete this task? This cannot be undone.")) return;
+    removeTask.mutate(taskId as number, {
+      onSuccess: () => onOpenChange(false),
+      onError: () => toast.error("Failed to delete task"),
+    });
   }
 
   return (
@@ -96,6 +151,63 @@ export function TaskDetailModal({ taskId, projectId, team, onOpenChange }: TaskD
                   onValueChange={handleAssigneesChange}
                   placeholder="Assign team members"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label>Priority</Label>
+                  <Select value={task.priority ?? "none"} onValueChange={savePriority}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PRIORITIES.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Due date</Label>
+                  <Input
+                    type="date"
+                    value={toDateInputValue(task.dueDate)}
+                    onChange={(e) => saveDueDate(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-1.5">
+                <Label>Labels</Label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(task.labels ?? []).map((label: string) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => removeLabel(label)}
+                      title="Click to remove"
+                      className="rounded bg-primary/10 px-2 py-0.5 text-xs text-primary hover:bg-destructive/15 hover:text-destructive"
+                    >
+                      {label} ×
+                    </button>
+                  ))}
+                  <Input
+                    value={labelDraft}
+                    onChange={(e) => setLabelDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addLabel();
+                      }
+                    }}
+                    onBlur={addLabel}
+                    maxLength={30}
+                    placeholder="Add label…"
+                    className="h-7 w-32 text-xs"
+                  />
+                </div>
               </div>
 
               <div className="grid gap-1.5">
@@ -152,6 +264,17 @@ export function TaskDetailModal({ taskId, projectId, team, onOpenChange }: TaskD
                   isPending={createComment.isPending}
                 />
               </div>
+
+              <Separator />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleDeleteTask}
+                disabled={removeTask.isPending}
+              >
+                <Trash2Icon className="size-4 text-destructive" />
+                Delete task
+              </Button>
             </div>
           </>
         )}

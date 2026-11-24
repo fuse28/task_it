@@ -9,21 +9,22 @@ datasource db {
 }
 
 model User {
-  id            Int       @id @default(autoincrement())
-  publicId      String    @unique
-  name          String?
-  email         String    @unique
-  password      String?
-  accountType   String
-  provider      String?   @default("local")
-  providerId    String?
-  sessions      Session[]
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @default(now())
-  projects      Project[] @relation("ProjectTeam")
-  assignedTasks Task[]    @relation("TaskAssignees")
-  comments      Comment[]
-  mentionedIn   Comment[] @relation("CommentMentions")
+  id              Int                 @id @default(autoincrement())
+  publicId        String              @unique
+  name            String?
+  email           String              @unique
+  password        String?
+  accountType     String
+  provider        String?             @default("local")
+  providerId      String?
+  sessions        Session[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @default(now())
+  projects        Project[]           @relation("ProjectTeam")
+  assignedTasks   Task[]              @relation("TaskAssignees")
+  comments        Comment[]
+  mentionedIn     Comment[]           @relation("CommentMentions")
+  invitationsSent ProjectInvitation[] @relation("InvitationsSent")
 }
 
 model Session {
@@ -37,15 +38,30 @@ model Session {
 }
 
 model Project {
-  id           Int           @id @default(autoincrement())
-  name         String        @unique
+  id           Int                 @id @default(autoincrement())
+  name         String              @unique
   description  String?
-  team         User[]        @relation("ProjectTeam")
+  team         User[]              @relation("ProjectTeam")
   section      Section[]
   flowDiagrams FlowDiagram[]
   drawings     Drawing[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  invitations  ProjectInvitation[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+}
+
+model ProjectInvitation {
+  id          Int      @id @default(autoincrement())
+  projectId   Int
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  email       String
+  tokenHash   String   @unique
+  invitedById Int
+  invitedBy   User     @relation("InvitationsSent", fields: [invitedById], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@unique([projectId, email])
 }
 
 model Section {
@@ -77,6 +93,9 @@ model Task {
   title       String
   description String?
   position    Int       @default(0)
+  dueDate     DateTime?
+  priority    String    @default("none")
+  labels      String[]  @default([])
   assignees   User[]    @relation("TaskAssignees")
   comments    Comment[]
   createdAt   DateTime  @default(now())

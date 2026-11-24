@@ -1,4 +1,4 @@
-import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateProjectDto {
   @IsString()
@@ -9,8 +9,6 @@ export class CreateProjectDto {
   @IsOptional()
   description?: string;
 
-  @IsArray()
-  teamMemberIds: number[];
 }
 
 export class UpdateProjectDto {

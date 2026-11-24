@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { getSafeRedirect } from "@/lib/redirect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -65,7 +66,7 @@ export default function Auth() {
     mutationFn: (credentials: LoginCredentials) => loginUser(credentials),
     onSuccess: () => {
       // Redirect to dashboard after successful login
-      router.push("/dashboard");
+      router.push(getSafeRedirect());
     },
     onError: (error: Error) => {
       setError("root", { message: error.message });
@@ -75,7 +76,7 @@ export default function Auth() {
   const googleMutation = useMutation({
     mutationFn: (idToken: string) => googleLogin(idToken),
     onSuccess: () => {
-      router.push("/dashboard");
+      router.push(getSafeRedirect());
     },
     onError: (error: Error) => {
       toast.error(error.message);

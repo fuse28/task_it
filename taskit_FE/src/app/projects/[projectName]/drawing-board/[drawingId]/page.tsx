@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Tldraw } from "tldraw";
+import { Tldraw, type Editor } from "tldraw";
 import { createTLStore, getSnapshot, loadSnapshot } from "@tldraw/editor";
 import "tldraw/tldraw.css";
 
@@ -17,7 +17,9 @@ import {
   useUpdateDrawing,
   useDeleteDrawing,
 } from "../hooks/useDrawings";
-import { ArrowLeftIcon, Trash2Icon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, Loader2Icon, Trash2Icon } from "lucide-react";
+
+type SaveStatus = "saved" | "dirty" | "saving" | "error";
 
 export default function DrawingEditorPage() {
   const isAuthenticated = useRequireAuth();
@@ -33,6 +35,31 @@ export default function DrawingEditorPage() {
   const deleteDrawing = useDeleteDrawing(drawing?.projectId ?? 0);
 
   const saveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirty = useRef(false);
+  const [status, setStatus] = useState<SaveStatus>("saved");
+  const { mutate: saveDrawing } = updateDrawing;
+
+  const save = useCallback(
+    (target: ReturnType<typeof createTLStore>) => {
+      if (saveTimeout.current) clearTimeout(saveTimeout.current);
+      saveTimeout.current = null;
+      if (!dirty.current) return;
+      dirty.current = false;
+      setStatus("saving");
+      saveDrawing(
+        { data: getSnapshot(target) },
+        {
+          onSuccess: () => setStatus(dirty.current ? "dirty" : "saved"),
+          onError: () => {
+            dirty.current = true;
+            setStatus("error");
+            toast.error("Failed to save changes");
+          },
+        }
+      );
+    },
+    [saveDrawing]
+  );
 
   const store = useMemo(() => {
     if (!drawing) return null;
@@ -52,23 +79,38 @@ export default function DrawingEditorPage() {
     if (!store) return;
     const unlisten = store.listen(
       () => {
+        dirty.current = true;
+        setStatus((cur) => (cur === "saving" ? cur : "dirty"));
         if (saveTimeout.current) clearTimeout(saveTimeout.current);
-        saveTimeout.current = setTimeout(() => {
-          const snapshot = getSnapshot(store);
-          updateDrawing.mutate(
-            { data: snapshot },
-            { onError: () => toast.error("Failed to save changes") }
-          );
-        }, 800);
+        saveTimeout.current = setTimeout(() => save(store), 800);
       },
       { source: "user", scope: "document" }
     );
+
+    const warn = (e: BeforeUnloadEvent) => {
+      if (dirty.current) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+
     return () => {
       unlisten();
-      if (saveTimeout.current) clearTimeout(saveTimeout.current);
+      window.removeEventListener("beforeunload", warn);
+      // Leaving the page: write any pending change instead of dropping it.
+      save(store);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store]);
+  }, [store, save]);
+
+  // Keep the canvas theme in sync with the app theme toggle.
+  const handleMount = useCallback((editor: Editor) => {
+    const apply = () =>
+      editor.user.updateUserPreferences({
+        colorScheme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+      });
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
 
   function handleDelete() {
     deleteDrawing.mutate(id, {
@@ -102,6 +144,22 @@ export default function DrawingEditorPage() {
               />
             )}
           </div>
+          <div className="flex items-center gap-3">
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            {status === "saving" ? (
+              <>
+                <Loader2Icon className="size-3.5 animate-spin" /> Saving…
+              </>
+            ) : status === "dirty" ? (
+              "Unsaved changes"
+            ) : status === "error" ? (
+              <span className="text-destructive">Save failed</span>
+            ) : (
+              <>
+                <CheckIcon className="size-3.5" /> Saved
+              </>
+            )}
+          </span>
           <Button
             variant="ghost"
             size="icon"
@@ -110,6 +168,7 @@ export default function DrawingEditorPage() {
           >
             <Trash2Icon className="size-4 text-destructive" />
           </Button>
+          </div>
         </div>
 
         <div className="relative flex-1 overflow-hidden rounded-lg border border-border">
@@ -118,7 +177,7 @@ export default function DrawingEditorPage() {
               <Skeleton className="h-3/4 w-3/4 rounded-xl" />
             </div>
           ) : (
-            <Tldraw store={store} />
+            <Tldraw store={store} onMount={handleMount} />
           )}
         </div>
       </div>

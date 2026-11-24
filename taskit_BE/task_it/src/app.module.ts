@@ -11,6 +11,9 @@ import { TaskModule } from './project/task/task.module';
 import { CommentModule } from './project/comment/comment.module';
 import { FlowDiagramModule } from './project/flow-diagram/flow-diagram.module';
 import { DrawingModule } from './project/drawing/drawing.module';
+import { DashboardModule } from './dashboard/dashboard.module';
+import { InvitationModule } from './project/invitation/invitation.module';
+import { AiModule } from './ai/ai.module';
 
 @Module({
   imports: [
@@ -23,6 +26,9 @@ import { DrawingModule } from './project/drawing/drawing.module';
     CommentModule,
     FlowDiagramModule,
     DrawingModule,
+    DashboardModule,
+    InvitationModule,
+    AiModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],
