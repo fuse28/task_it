@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
   DialogClose,
 } from "@/components/ui/dialog";
@@ -24,6 +24,7 @@ import {
 import { useAllProjects } from "@/app/projects/hooks/project";
 import { useCreateFlowDiagram } from "../hooks/useFlowDiagrams";
 import { slugify } from "@/lib/utils";
+import { notifyError } from "@/lib/notify";
 
 interface CreateFlowDiagramModalProps {
   open: boolean;
@@ -73,7 +74,7 @@ export function CreateFlowDiagramModal({
             router.push(`/projects/${slug}/flow-diagram/${diagram.id}`);
           }
         },
-        onError: () => toast.error("Failed to create flow diagram"),
+        onError: (error) => notifyError(error, "Failed to create flow diagram"),
       }
     );
   }
@@ -83,7 +84,8 @@ export function CreateFlowDiagramModal({
       <DialogContent className="sm:max-w-[425px]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>New Flow Diagram</DialogTitle>
+            <DialogTitle>New flow diagram</DialogTitle>
+            <DialogDescription>Give it a name. You can rename it any time.</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4 py-4">
@@ -122,8 +124,8 @@ export function CreateFlowDiagramModal({
                 Cancel
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={createFlowDiagram.isPending}>
-              {createFlowDiagram.isPending ? "Creating..." : "Create"}
+            <Button type="submit" variant="brand" disabled={createFlowDiagram.isPending}>
+              {createFlowDiagram.isPending ? "Creating…" : "Create diagram"}
             </Button>
           </DialogFooter>
         </form>

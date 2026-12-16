@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { isAxiosError } from "axios";
 import { toast } from "sonner";
 import { Loader2Icon, SparklesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,15 +17,7 @@ import { cn } from "@/lib/utils";
 import { priorityMeta } from "../../tasks/taskMeta";
 import { useApplyPlan, usePlanTasks } from "../hooks/useAi";
 import type { TaskPlan } from "../service/ai.service";
-
-function errorMessage(error: unknown, fallback: string) {
-  if (isAxiosError(error)) {
-    const message = error.response?.data?.message;
-    if (typeof message === "string") return message;
-    if (error.code === "ECONNABORTED") return "The AI took too long. Please try again.";
-  }
-  return fallback;
-}
+import { notifyError } from "@/lib/notify";
 
 export function AiPlanDialog({ projectId }: { projectId: number }) {
   const [open, setOpen] = useState(false);
@@ -50,7 +41,7 @@ export function AiPlanDialog({ projectId }: { projectId: number }) {
         setPlan(result);
         setSelected(new Set(result.tasks.map((_, i) => i)));
       },
-      onError: (error) => toast.error(errorMessage(error, "Could not generate a plan")),
+      onError: (error) => notifyError(error, "Could not generate a plan"),
     });
   }
 
@@ -73,7 +64,7 @@ export function AiPlanDialog({ projectId }: { projectId: number }) {
         setGoal("");
         reset();
       },
-      onError: (error) => toast.error(errorMessage(error, "Failed to add tasks")),
+      onError: (error) => notifyError(error, "Failed to add tasks"),
     });
   }
 
@@ -104,7 +95,7 @@ export function AiPlanDialog({ projectId }: { projectId: number }) {
             <Textarea
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
-              maxLength={1000}
+              maxLength={500}
               rows={4}
               placeholder="e.g. Build a login page with email and Google sign-in"
             />

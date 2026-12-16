@@ -1,14 +1,8 @@
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Card } from "@/components/ui/card";
+import { AvatarStack } from "@/components/AvatarStack";
 import { useAllProjects, useDeleteProject } from "../hooks/project";
 import { Button } from "@/components/ui/button";
-import { TrashIcon } from "lucide-react";
+import { ArrowUpRightIcon, TrashIcon } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,6 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useRouter } from "next/navigation";
 import { slugify } from "@/lib/utils";
+import { gradientFor, initialsOf } from "@/lib/visual";
 
 interface Member {
   id: string;
@@ -49,77 +44,83 @@ function ProjectList({ projectListData }: { projectListData: Project[] }) {
     const slug = slugify(name);
     router.push(`/projects/${slug}/tasks`);
   };
+
   return (
     <>
-      {projectListData.map((project) => (
+      {projectListData.map((project, index) => (
         <Card
           key={project.id}
-          className="w-full transition hover:shadow-md"
+          style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
+          className="animate-fade-up group relative gap-0 overflow-hidden py-0 transition-all duration-200 hover:-translate-y-1 hover:shadow-lift"
         >
-          <CardHeader>
-            <CardTitle className="text-xl font-semibold flex items-center justify-between gap-2">
-              <div
-                className="cursor-pointer text-foreground hover:underline"
-                onClick={() => handleNavigate(project.name)}
-              >
-                {project.name}
-              </div>
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="destructive" size="icon">
-                    <TrashIcon className="w-4 h-4 text-white" />
-                  </Button>
-                </AlertDialogTrigger>
-
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      This action cannot be undone. This will permanently delete
-                      the project.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                      onClick={() => handleDeleteProject(project.id)}
-                    >
-                      Yes, Delete
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </CardTitle>
-            {project.description && (
-              <p className="text-sm text-muted-foreground mt-1">
-                {project.description}
-              </p>
-            )}
-          </CardHeader>
-
-          <CardContent>
-            <div className="mt-2">
-              <p className="text-sm font-medium">Team Members:</p>
-              <div className="flex gap-2 mt-2 flex-wrap">
-                {project.team.map((member) => (
-                  <div key={member.id} className="flex items-center gap-2">
-                    <Avatar className="h-8 w-8">
-                      <AvatarFallback>
-                        {member.name?.[0] || member.email[0]}
-                      </AvatarFallback>
-                    </Avatar>
-                    <span className="text-sm">
-                      {member.name || member.email}
-                    </span>
-                  </div>
-                ))}
-              </div>
+          {/* Cover */}
+          <div className="relative h-24" style={{ backgroundImage: gradientFor(project.name) }}>
+            <div className="bg-dots pointer-events-none absolute inset-0 opacity-40 [--foreground:white]" />
+            <div className="absolute -bottom-6 left-5 flex size-12 items-center justify-center rounded-xl bg-card text-sm font-semibold text-foreground shadow-soft ring-4 ring-card">
+              {initialsOf(project.name)}
             </div>
-          </CardContent>
 
-          <CardFooter className="text-xs text-muted-foreground">
-            Created: {new Date(project.createdAt).toLocaleDateString()}
-          </CardFooter>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Delete ${project.name}`}
+                  className="relative z-10 float-right m-3 text-white/80 opacity-0 backdrop-blur-sm transition-opacity hover:bg-black/25 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
+                >
+                  <TrashIcon className="size-4" />
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete &ldquo;{project.name}&rdquo;?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This permanently deletes the project with all its tasks, diagrams and drawings. This
+                    cannot be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    className="bg-destructive text-white hover:bg-destructive/90"
+                    onClick={() => handleDeleteProject(project.id)}
+                  >
+                    Delete project
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+
+          {/* Body */}
+          <div className="space-y-4 px-5 pt-9 pb-5">
+            <div className="space-y-1">
+              {/* The title button stretches over the whole card (after:inset-0), so the card is one big click target. */}
+              <button
+                type="button"
+                onClick={() => handleNavigate(project.name)}
+                className="flex w-full items-center justify-between gap-2 text-left text-lg font-semibold tracking-tight text-foreground outline-none after:absolute after:inset-0 after:z-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:rounded-2xl"
+              >
+                <span className="truncate">{project.name}</span>
+                <ArrowUpRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
+              </button>
+              <p className="line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">
+                {project.description || "No description yet."}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-border pt-4">
+              <AvatarStack people={project.team} />
+              <span className="text-xs text-muted-foreground">
+                Created{" "}
+                {new Date(project.createdAt).toLocaleDateString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
+              </span>
+            </div>
+          </div>
         </Card>
       ))}
     </>

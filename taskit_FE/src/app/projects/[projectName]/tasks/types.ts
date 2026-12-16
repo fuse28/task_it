@@ -20,6 +20,7 @@ export interface TaskSummary {
   dueDate?: string | null;
   priority?: string;
   labels?: string[];
+  createdAt?: string;
   assignees: TeamMember[];
 }
 

@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { InlineEditableText } from "@/components/InlineEditableText";
 import { useUpdateProject } from "@/app/projects/hooks/project";
 import { slugify } from "@/lib/utils";
+import { AssistantSheet } from "../../ai/components/AssistantSheet";
 import { AiPlanDialog } from "../../ai/components/AiPlanDialog";
 import { MembersDialog } from "../../members/components/MembersDialog";
 import type { TeamMember } from "../types";
+import { notifyError } from "@/lib/notify";
 
 interface ProjectHeaderProps {
   projectId: number;
@@ -25,7 +26,7 @@ export function ProjectHeader({ projectId, name, description, team }: ProjectHea
       { projectId, data: { name: next } },
       {
         onSuccess: () => router.replace(`/projects/${slugify(next)}/tasks`),
-        onError: () => toast.error("Failed to rename project"),
+        onError: (error) => notifyError(error, "Failed to rename project"),
       }
     );
   }
@@ -33,18 +34,18 @@ export function ProjectHeader({ projectId, name, description, team }: ProjectHea
   function saveDescription(next: string) {
     updateProject.mutate(
       { projectId, data: { description: next } },
-      { onError: () => toast.error("Failed to update description") }
+      { onError: (error) => notifyError(error, "Failed to update description") }
     );
   }
 
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
-    <div className="min-w-0 flex-1">
+    <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
       <InlineEditableText
         value={name}
         onSave={saveTitle}
         allowEmpty={false}
-        className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
+        className="text-[28px] font-semibold tracking-tight text-foreground sm:text-3xl"
       />
       <InlineEditableText
         value={description ?? ""}
@@ -56,6 +57,7 @@ export function ProjectHeader({ projectId, name, description, team }: ProjectHea
       />
     </div>
     <div className="flex items-center gap-2">
+      <AssistantSheet projectId={projectId} />
       <AiPlanDialog projectId={projectId} />
       <MembersDialog projectId={projectId} team={team} />
     </div>

@@ -8,7 +8,7 @@ import {
   useReactFlow,
   type NodeProps,
 } from "@xyflow/react";
-import { InlineEditableText } from "@/components/InlineEditableText";
+import { NodeLabel } from "./NodeLabel";
 import {
   SHAPE_POLYGONS,
   pointsToString,
@@ -21,6 +21,8 @@ export interface FlowStepNodeData {
   shape?: FlowShape;
   points?: Point[];
   color?: string | null;
+  /** Runtime-only: bumped to ask the label to start editing. Never saved. */
+  editSignal?: number;
   [key: string]: unknown;
 }
 
@@ -45,7 +47,6 @@ function FlowStepNode({ id, data, selected }: NodeProps) {
     shape === "custom" && nodeData.points?.length
       ? pointsToString(nodeData.points)
       : (SHAPE_POLYGONS[shape] ?? null);
-  const roomyShape = shape === "diamond" || shape === "triangle" || shape === "star";
 
   const radius =
     shape === "rectangle" || isNote
@@ -63,7 +64,7 @@ function FlowStepNode({ id, data, selected }: NodeProps) {
         minWidth={96}
         minHeight={48}
         lineClassName="!border-primary"
-        handleClassName="!size-2 !rounded-sm !border-primary !bg-background"
+        handleClassName="!size-2 !rounded-sm !border-primary !bg-background pointer-coarse:!size-4"
       />
 
       {polygon ? (
@@ -91,21 +92,14 @@ function FlowStepNode({ id, data, selected }: NodeProps) {
         />
       )}
 
-      <div
-        className={`pointer-events-none relative flex h-full w-full items-center justify-center ${
-          roomyShape ? "px-8" : "px-4"
-        } py-2 ${isNote ? "text-neutral-900" : "text-foreground"}`}
-      >
-        {/* Only the label itself blocks dragging; the rest of the shape drags the node. */}
-        <div className="nodrag nopan pointer-events-auto w-fit max-w-full cursor-text">
-          <InlineEditableText
-            value={nodeData.label}
-            onSave={(next) => updateNodeData(id, { label: next })}
-            allowEmpty={false}
-            className="!text-center text-sm font-medium"
-          />
-        </div>
-      </div>
+      {/* The label sizes itself to the shape. Double-click to edit; drag from anywhere on the shape. */}
+      <NodeLabel
+        value={nodeData.label}
+        shape={shape}
+        tone={isNote ? "text-neutral-900" : "text-foreground"}
+        editSignal={nodeData.editSignal}
+        onSave={(next) => updateNodeData(id, { label: next })}
+      />
 
       {HANDLE_POSITIONS.map((position) => (
         <Handle
@@ -113,7 +107,7 @@ function FlowStepNode({ id, data, selected }: NodeProps) {
           id={position}
           type="source"
           position={position}
-          className="!size-2.5 !border-2 !border-background !bg-primary"
+          className="!size-2.5 !border-2 !border-background !bg-primary pointer-coarse:!size-4"
         />
       ))}
     </div>

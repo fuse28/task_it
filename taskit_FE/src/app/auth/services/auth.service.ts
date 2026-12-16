@@ -1,8 +1,12 @@
 import { isAxiosError } from "axios";
 import API from "@/lib/interceptor";
+import { getErrorMessage } from "@/lib/errors";
 
+// Server message first; otherwise a clear explanation (offline, timeout, ...). Undefined only when
+// there is truly nothing useful to say, so each caller can pick its own wording.
 function extractMessage(error: unknown): string | undefined {
-  return isAxiosError(error) ? error.response?.data?.message : undefined;
+  const message = getErrorMessage(error, "");
+  return message || undefined;
 }
 
 // Define the user registration data type
@@ -23,7 +27,6 @@ export const registerUser = async (userDetails: UserRegistrationData) => {
 
     return res.data;
   } catch (error: unknown) {
-    console.error("Registration error:", error);
 
     const message = extractMessage(error);
     if (message) {
@@ -56,7 +59,6 @@ export const loginUser = async (credentials: LoginCredentials) => {
 
     return res.data;
   } catch (error: unknown) {
-    console.error("Login error:", error);
 
     const message = extractMessage(error);
     if (message) {

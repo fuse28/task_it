@@ -55,16 +55,16 @@ export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameSta
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`group/stage flex w-64 shrink-0 flex-col gap-2 rounded-xl bg-muted p-3 transition-shadow ${
-        taskIsOver ? "ring-2 ring-primary/40" : ""
-      } ${isDragging ? "opacity-60" : ""}`}
+      className={`group/stage flex w-72 shrink-0 flex-col gap-2.5 rounded-2xl border border-border/70 bg-muted/50 p-3 transition-all ${
+        taskIsOver ? "border-primary/50 bg-primary/5 ring-2 ring-primary/25" : ""
+      } ${isDragging ? "opacity-60 shadow-pop" : ""}`}
     >
-      <div className="mb-1 flex items-center justify-between gap-1">
+      <div className="mb-0.5 flex items-center justify-between gap-1.5 px-0.5">
         <button
           ref={setActivatorNodeRef}
           type="button"
           aria-label="Drag to reorder stage"
-          className="shrink-0 cursor-grab touch-none text-muted-foreground hover:text-foreground"
+          className="shrink-0 cursor-grab touch-none rounded text-muted-foreground/60 transition-colors hover:text-foreground"
           {...attributes}
           {...listeners}
         >
@@ -74,9 +74,9 @@ export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameSta
           value={stage.title}
           onSave={(next) => onRenameStage(stage.id, next)}
           allowEmpty={false}
-          className="text-sm font-semibold text-foreground"
+          className="text-[13px] font-semibold tracking-tight text-foreground"
         />
-        <span className="shrink-0 rounded-full bg-background px-2 py-0.5 text-xs text-muted-foreground">
+        <span className="shrink-0 rounded-full bg-card px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums ring-1 ring-inset ring-border">
           {stage.tasks.length}
         </span>
         <button
@@ -136,7 +136,7 @@ export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameSta
       ) : (
         <button
           onClick={() => setAdding(true)}
-          className="mt-1 flex items-center gap-1 px-1 text-left text-sm text-muted-foreground hover:text-foreground"
+          className="mt-0.5 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[13px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
         >
           <PlusIcon className="size-3.5" />
           Add task

@@ -32,3 +32,12 @@ export function formatDue(iso: string): string {
     timeZone: "UTC",
   });
 }
+
+/** Dot colour per priority, shared by cards, lists and the task panel. */
+export const PRIORITY_DOT: Record<string, string> = {
+  none: "bg-border",
+  low: "bg-info",
+  medium: "bg-warning",
+  high: "bg-orange-500",
+  urgent: "bg-destructive",
+};

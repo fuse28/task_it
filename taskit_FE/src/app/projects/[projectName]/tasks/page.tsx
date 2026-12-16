@@ -2,6 +2,8 @@
 
 import { useParams } from "next/navigation";
 import MainLayout from "@/components/MainLayout";
+import { ErrorState } from "@/components/ErrorState";
+import { getStatus } from "@/lib/errors";
 import { ProjectHeader } from "./components/ProjectHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/EmptyState";
@@ -13,7 +15,7 @@ import { FolderXIcon } from "lucide-react";
 export default function TaskPage() {
   const isAuthenticated = useRequireAuth();
   const { projectName } = useParams<{ projectName: string }>();
-  const { data: project, isLoading, isError } = useProject(projectName);
+  const { data: project, isLoading, isError, error, refetch, isRefetching } = useProject(projectName);
 
   if (!isAuthenticated) return null;
 
@@ -44,6 +46,8 @@ export default function TaskPage() {
               <Skeleton key={i} className="h-64 w-64 shrink-0 rounded-xl" />
             ))}
           </div>
+        ) : isError && getStatus(error) !== 404 ? (
+          <ErrorState error={error} onRetry={() => refetch()} retrying={isRefetching} />
         ) : isError || !project ? (
           <EmptyState
             icon={FolderXIcon}

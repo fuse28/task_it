@@ -1,6 +1,7 @@
 "use client";
 
-import { CopyIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
+import { ChevronDownIcon, ChevronUpIcon, CopyIcon, Trash2Icon, TypeIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -28,7 +29,7 @@ function ColorPicker({
   onChange: (color: string | null) => void;
 }) {
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-2">
       {COLORS.map((c) => (
         <button
           key={c.id}
@@ -36,7 +37,7 @@ function ColorPicker({
           title={c.id}
           onClick={() => onChange(c.value)}
           className={cn(
-            "size-5 rounded-full border-2 transition-transform hover:scale-110",
+            "size-6 rounded-full border-2 transition-transform hover:scale-110",
             (value ?? null) === c.value ? "border-primary" : "border-border"
           )}
           style={{ background: c.value ?? "var(--card)" }}
@@ -46,11 +47,26 @@ function ColorPicker({
   );
 }
 
+function ColorRow({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (color: string | null) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <span className="text-xs text-muted-foreground">Color</span>
+      <ColorPicker value={value} onChange={onChange} />
+    </div>
+  );
+}
+
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex min-w-0 items-center gap-3">
       <span className="w-14 shrink-0 text-xs text-muted-foreground">{label}</span>
-      {children}
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }
@@ -90,10 +106,14 @@ export function NodeInspector({
   onCustomShape,
   onNewCustom,
   onEditCustom,
+  onEditText,
   onColor,
   onDuplicate,
   onDelete,
+  compact = false,
 }: {
+  /** Phones: show a slim action bar first so the panel does not hide the shapes you are working on. */
+  compact?: boolean;
   shape: FlowShape;
   color: string | null;
   customShapes: Point[][];
@@ -101,14 +121,49 @@ export function NodeInspector({
   onCustomShape: (points: Point[]) => void;
   onNewCustom: () => void;
   onEditCustom: () => void;
+  onEditText: () => void;
   onColor: (c: string | null) => void;
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (compact && !expanded) {
+    return (
+      <div className="flex w-full items-center gap-1.5 rounded-lg border border-border bg-card p-2 shadow-md">
+        <Button size="sm" variant="outline" className="h-9 flex-1 text-xs" onClick={onEditText}>
+          <TypeIcon className="size-4" /> Edit text
+        </Button>
+        <Button size="icon" variant="outline" className="size-9" aria-label="Duplicate" title="Duplicate" onClick={onDuplicate}>
+          <CopyIcon className="size-4" />
+        </Button>
+        <Button size="icon" variant="outline" className="size-9" aria-label="Delete" title="Delete" onClick={onDelete}>
+          <Trash2Icon className="size-4 text-destructive" />
+        </Button>
+        <Button size="icon" variant="outline" className="size-9" aria-label="Shape and colour options" title="Shape and colour" onClick={() => setExpanded(true)}>
+          <ChevronUpIcon className="size-4" />
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex w-[216px] flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-md">
-      <p className="text-xs font-semibold text-foreground">Shape</p>
+    <div className="flex w-full flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-md sm:w-[216px]">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-foreground">Shape</p>
+        <div className="flex items-center gap-1.5">
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={onEditText}>
+            <TypeIcon className="size-3.5" /> Edit text
+          </Button>
+          {compact && (
+            <Button size="icon" variant="ghost" className="size-7" aria-label="Fewer options" title="Fewer options" onClick={() => setExpanded(false)}>
+              <ChevronDownIcon className="size-4" />
+            </Button>
+          )}
+        </div>
+      </div>
       <ShapePicker
+        layout="responsive"
         value={shape}
         customShapes={customShapes}
         onPick={onShape}
@@ -120,9 +175,7 @@ export function NodeInspector({
           Edit outline
         </Button>
       )}
-      <Row label="Color">
-        <ColorPicker value={color} onChange={onColor} />
-      </Row>
+      <ColorRow value={color} onChange={onColor} />
       <div className="flex gap-2 pt-1">
         <Button size="sm" variant="outline" className="h-7 text-xs" onClick={onDuplicate}>
           <CopyIcon className="size-3.5" /> Duplicate
@@ -147,7 +200,9 @@ export function EdgeInspector({
   onAnimated,
   onColor,
   onDelete,
+  compact = false,
 }: {
+  compact?: boolean;
   pathType: EdgePathType;
   arrow: ArrowMode;
   dashed: boolean;
@@ -160,9 +215,31 @@ export function EdgeInspector({
   onColor: (c: string | null) => void;
   onDelete: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (compact && !expanded) {
+    return (
+      <div className="flex w-full items-center gap-1.5 rounded-lg border border-border bg-card p-2 shadow-md">
+        <Button size="sm" variant="outline" className="h-9 flex-1 text-xs" onClick={() => setExpanded(true)}>
+          <ChevronUpIcon className="size-4" /> Line options
+        </Button>
+        <Button size="icon" variant="outline" className="size-9" aria-label="Delete" title="Delete" onClick={onDelete}>
+          <Trash2Icon className="size-4 text-destructive" />
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-md">
-      <p className="text-xs font-semibold text-foreground">Connector</p>
+    <div className="flex w-full flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-md sm:w-auto">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold text-foreground">Connector</p>
+        {compact && (
+          <Button size="icon" variant="ghost" className="size-7" aria-label="Fewer options" title="Fewer options" onClick={() => setExpanded(false)}>
+            <ChevronDownIcon className="size-4" />
+          </Button>
+        )}
+      </div>
       <Row label="Line">
         <Segmented options={PATH_TYPES} value={pathType} onChange={onPathType} />
       </Row>
@@ -189,9 +266,7 @@ export function EdgeInspector({
           </Button>
         </div>
       </Row>
-      <Row label="Color">
-        <ColorPicker value={color} onChange={onColor} />
-      </Row>
+      <ColorRow value={color} onChange={onColor} />
       <p className="text-[11px] text-muted-foreground">
         Drag an end of the line to reconnect it. Click the label to rename.
       </p>

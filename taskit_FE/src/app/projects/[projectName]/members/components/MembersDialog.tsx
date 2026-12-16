@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { isAxiosError } from "axios";
 import { toast } from "sonner";
 import { MailIcon, UsersIcon, XIcon } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -24,15 +23,7 @@ import {
   useRevokeInvitation,
 } from "../hooks/useMembers";
 import type { TeamMember } from "../../tasks/types";
-
-function errorMessage(error: unknown, fallback: string) {
-  if (isAxiosError(error)) {
-    const message = error.response?.data?.message;
-    if (Array.isArray(message)) return message.join(", ");
-    if (typeof message === "string") return message;
-  }
-  return fallback;
-}
+import { notifyError } from "@/lib/notify";
 
 export function MembersDialog({
   projectId,
@@ -73,7 +64,7 @@ export function MembersDialog({
           });
         }
       },
-      onError: (error) => toast.error(errorMessage(error, "Failed to send invitation")),
+      onError: (error) => notifyError(error, "Failed to send invitation"),
     });
   }
 
@@ -82,7 +73,7 @@ export function MembersDialog({
     if (!window.confirm(`Remove ${name} from this project? They will lose access.`)) return;
     removeMember.mutate(member.id, {
       onSuccess: () => toast.success(`${name} removed`),
-      onError: (error) => toast.error(errorMessage(error, "Failed to remove member")),
+      onError: (error) => notifyError(error, "Failed to remove member"),
     });
   }
 
@@ -181,8 +172,7 @@ export function MembersDialog({
                             r.emailSent
                               ? toast.success(`Invitation re-sent to ${r.email}`)
                               : copy(r.inviteUrl),
-                          onError: (error) =>
-                            toast.error(errorMessage(error, "Failed to resend")),
+                          onError: (error) => notifyError(error, "Failed to resend"),
                         })
                       }
                       disabled={invite.isPending}
@@ -195,7 +185,7 @@ export function MembersDialog({
                       aria-label={`Revoke invitation for ${invitation.email}`}
                       onClick={() =>
                         revoke.mutate(invitation.id, {
-                          onError: () => toast.error("Failed to revoke invitation"),
+                          onError: (error) => notifyError(error, "Failed to revoke invitation"),
                         })
                       }
                     >

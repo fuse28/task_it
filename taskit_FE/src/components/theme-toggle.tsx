@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { MoonIcon, SunIcon } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
 
 export function applyStoredTheme() {
   if (typeof window === "undefined") return;
@@ -12,6 +12,7 @@ export function applyStoredTheme() {
   document.documentElement.classList.toggle("dark", dark);
 }
 
+/** One-click light/dark switch. Shows the icon of the mode you would switch TO. */
 export function ThemeToggle() {
   const [isDark, setIsDark] = useState(false);
 
@@ -20,17 +21,27 @@ export function ThemeToggle() {
     setIsDark(document.documentElement.classList.contains("dark"));
   }, []);
 
-  function toggle(next: boolean) {
+  function toggle() {
+    const next = !isDark;
     setIsDark(next);
-    document.documentElement.classList.toggle("dark", next);
+    const root = document.documentElement;
+    root.classList.add("theme-switching");
+    root.classList.toggle("dark", next);
+    // Two frames later the new colours are painted; transitions can come back.
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-switching")));
     localStorage.setItem("theme", next ? "dark" : "light");
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <SunIcon className="size-4 text-muted-foreground" />
-      <Switch checked={isDark} onCheckedChange={toggle} aria-label="Toggle dark mode" />
-      <MoonIcon className="size-4 text-muted-foreground" />
-    </div>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      onClick={toggle}
+      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      title={isDark ? "Light mode" : "Dark mode"}
+      className="text-muted-foreground hover:text-foreground"
+    >
+      {isDark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
+    </Button>
   );
 }

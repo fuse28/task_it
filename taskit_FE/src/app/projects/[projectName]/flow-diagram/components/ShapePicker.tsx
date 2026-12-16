@@ -79,7 +79,10 @@ export function ShapePicker({
   onPick,
   onPickCustom,
   onNewCustom,
+  layout = "grid",
 }: {
+  /** "responsive" = one horizontal scrolling row on phones, grid from the sm breakpoint up. */
+  layout?: "grid" | "responsive";
   value?: FlowShape;
   customShapes: Point[][];
   onPick: (shape: FlowShape) => void;
@@ -88,7 +91,13 @@ export function ShapePicker({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-4 gap-1.5">
+      <div
+        className={
+          layout === "responsive"
+            ? "flex gap-1.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-4 sm:overflow-visible sm:pb-0 [&>*]:shrink-0"
+            : "grid grid-cols-4 gap-1.5"
+        }
+      >
         {SHAPES.map((s) => (
           <Tile key={s.id} title={s.label} active={value === s.id} onClick={() => onPick(s.id)}>
             <ShapePreview shape={s.id} />

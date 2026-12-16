@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
 import { useAllProjects } from "./hooks/project";
 import ProjectList from "./components/projectList";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
@@ -17,7 +18,7 @@ export default function ProjectsPage() {
   const isAuthenticated = useRequireAuth();
   const [createProjectVisible, setCreateProjectVisible] = useState(false);
   const [search, setSearch] = useState("");
-  const { data: projectListData = [], isLoading } = useAllProjects(isAuthenticated);
+  const { data: projectListData = [], isLoading, isError, error, refetch, isRefetching } = useAllProjects(isAuthenticated);
 
   const filteredProjects = useMemo(() => {
     if (!search.trim()) return projectListData;
@@ -33,60 +34,57 @@ export default function ProjectsPage() {
     <MainLayout>
       <div className="mx-auto max-w-7xl space-y-8">
         <PageHeader
+          eyebrow={isLoading ? "Projects" : `${projectListData.length} ${projectListData.length === 1 ? "project" : "projects"}`}
           title="Projects"
-          description="Manage your projects and tasks"
+          description="Every project, board and idea in one place."
           actions={
-            <div className="relative">
-              <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search projects..."
-                className="pl-9 sm:w-64"
-              />
-            </div>
+            <>
+              <div className="relative">
+                <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search projects…"
+                  className="pl-10 sm:w-64"
+                />
+              </div>
+              <Button variant="brand" size="lg" onClick={() => setCreateProjectVisible(true)}>
+                <PlusIcon className="size-4" />
+                New project
+              </Button>
+            </>
           }
         />
 
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold text-foreground">
-            {isLoading ? "Loading..." : `${filteredProjects.length} Project${filteredProjects.length === 1 ? "" : "s"}`}
-          </h2>
-          {projectListData.length > 0 && (
-            <Button onClick={() => setCreateProjectVisible(true)}>
-              <PlusIcon className="size-4" />
-              Create New Project
-            </Button>
-          )}
-        </div>
-
         {isLoading ? (
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
             {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="h-56 rounded-xl" />
+              <Skeleton key={i} className="h-60 rounded-2xl" />
             ))}
           </div>
+        ) : isError ? (
+          <ErrorState error={error} onRetry={() => refetch()} retrying={isRefetching} />
         ) : projectListData.length > 0 ? (
           filteredProjects.length > 0 ? (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
               <ProjectList projectListData={filteredProjects} />
             </div>
           ) : (
             <EmptyState
               icon={SearchIcon}
               title="No matching projects"
-              description={`No projects found for "${search}".`}
+              description={`Nothing matches "${search}". Try a different name.`}
             />
           )
         ) : (
           <EmptyState
             icon={FolderKanbanIcon}
-            title="No projects yet"
-            description="Create your first project to start organizing tasks."
+            title="Create your first project"
+            description="A project holds your board, flow diagrams and whiteboards. Invite teammates once it exists."
             action={
-              <Button onClick={() => setCreateProjectVisible(true)}>
+              <Button variant="brand" size="lg" onClick={() => setCreateProjectVisible(true)}>
                 <PlusIcon className="size-4" />
-                Create New Project
+                New project
               </Button>
             }
           />

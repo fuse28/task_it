@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { toast } from "sonner";
 import {
   ReactFlow,
   Background,
@@ -25,10 +24,13 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import MainLayout from "@/components/MainLayout";
+import { ErrorState } from "@/components/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InlineEditableText } from "@/components/InlineEditableText";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
+import { useThemeMode } from "@/hooks/useThemeMode";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
   useFlowDiagram,
   useUpdateFlowDiagram,
@@ -51,7 +53,8 @@ import {
 } from "../components/flowConfig";
 import { ShapePicker } from "../components/ShapePicker";
 import { CustomShapeDialog, normalizePoints } from "../components/CustomShapeDialog";
-import { ArrowLeftIcon, GridIcon, Trash2Icon } from "lucide-react";
+import { ArrowLeftIcon, GridIcon, ShapesIcon, Trash2Icon, XIcon } from "lucide-react";
+import { notifyError } from "@/lib/notify";
 
 const nodeTypes = { step: FlowStepNode };
 const edgeTypes = { flow: FlowEdge };
@@ -80,6 +83,7 @@ function shapeSize(shape: FlowShape) {
 
 export default function FlowDiagramEditorPage() {
   const isAuthenticated = useRequireAuth();
+  const themeMode = useThemeMode();
   const router = useRouter();
   const { projectName, diagramId } = useParams<{
     projectName: string;
@@ -87,13 +91,19 @@ export default function FlowDiagramEditorPage() {
   }>();
   const id = Number(diagramId);
 
-  const { data: diagram, isLoading } = useFlowDiagram(id);
+  const { data: diagram, isLoading, isError, error, refetch, isRefetching } = useFlowDiagram(id);
   const updateDiagram = useUpdateFlowDiagram(id, diagram?.projectId ?? 0);
   const deleteDiagram = useDeleteFlowDiagram(diagram?.projectId ?? 0);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [snap, setSnap] = useState(true);
+  // Phones get a different layout: the shape palette folds away, panels dock at the bottom, no minimap.
+  const isSmall = useMediaQuery("(max-width: 639px)");
+  const [paletteOpen, setPaletteOpen] = useState(true);
+  useEffect(() => {
+    setPaletteOpen(!isSmall);
+  }, [isSmall]);
   const [customShapes, setCustomShapes] = useState<Point[][]>([]);
   const [customDialog, setCustomDialog] = useState<
     null | { mode: "new" } | { mode: "edit"; nodeId: string; points: Point[] }
@@ -175,7 +185,7 @@ export default function FlowDiagramEditorPage() {
       }));
       updateDiagram.mutate(
         { data: { nodes: serializableNodes as Node[], edges: serializableEdges as Edge[] } },
-        { onError: () => toast.error("Failed to save changes") }
+        { onError: (error) => notifyError(error, "Failed to save changes") }
       );
     }, 800);
     return () => {
@@ -335,13 +345,33 @@ export default function FlowDiagramEditorPage() {
   }
 
   function handleDelete() {
+    if (!window.confirm(`Delete "${diagram?.name ?? "this diagram"}"? This cannot be undone.`)) return;
     deleteDiagram.mutate(id, {
       onSuccess: () => router.push(`/projects/${projectName}/flow-diagram`),
-      onError: () => toast.error("Failed to delete diagram"),
+      onError: (error) => notifyError(error, "Failed to delete diagram"),
     });
   }
 
   if (!isAuthenticated) return null;
+
+  // Loading failed (missing, no access, offline...): say so, with a way out, instead of an endless skeleton.
+  if (isError && !diagram) {
+    return (
+      <MainLayout>
+        <ErrorState
+          error={error}
+          onRetry={() => refetch()}
+          retrying={isRefetching}
+          action={
+            <Button variant="ghost" onClick={() => router.push(`/projects/${projectName}/flow-diagram`)}>
+              <ArrowLeftIcon className="size-4" />
+              Back
+            </Button>
+          }
+        />
+      </MainLayout>
+    );
+  }
 
   const edgeData = (selectedEdge?.data ?? {}) as FlowEdgeData;
   const nodeData = selectedNode?.data as FlowStepNodeData | undefined;
@@ -363,7 +393,9 @@ export default function FlowDiagramEditorPage() {
             ) : (
               <InlineEditableText
                 value={diagram.name}
-                onSave={(next) => updateDiagram.mutate({ name: next })}
+                onSave={(next) =>
+                  updateDiagram.mutate({ name: next }, { onError: (error) => notifyError(error, "Failed to rename diagram") })
+                }
                 allowEmpty={false}
                 className="text-xl font-semibold text-foreground"
               />
@@ -397,6 +429,7 @@ export default function FlowDiagramEditorPage() {
             </div>
           ) : (
             <ReactFlow
+              colorMode={themeMode}
               nodes={nodes}
               edges={edges}
               onNodesChange={onNodesChange}
@@ -416,29 +449,66 @@ export default function FlowDiagramEditorPage() {
               fitView
             >
               <Background variant={BackgroundVariant.Dots} gap={GRID_SIZE} />
-              <Controls />
-              <MiniMap pannable zoomable />
+              <Controls position={isSmall ? "top-right" : "bottom-left"} />
+              <MiniMap pannable zoomable className="!hidden sm:!block" />
 
               <Panel position="top-left">
-                <div className="flex w-[216px] flex-col gap-2 rounded-lg border border-border bg-card p-2.5 shadow-md">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Add a shape
-                  </p>
-                  <ShapePicker
-                    customShapes={customShapes}
-                    onPick={(shape) => addShape(shape)}
-                    onPickCustom={(points) =>
-                      addShape("custom", { points, aspect: normalizePoints(points).aspect })
-                    }
-                    onNewCustom={() => setCustomDialog({ mode: "new" })}
-                  />
-                </div>
+                {paletteOpen ? (
+                  <div className="flex w-[216px] max-w-[calc(100vw-4.5rem)] flex-col gap-2 rounded-lg border border-border bg-card p-2.5 shadow-md">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Add a shape
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setPaletteOpen(false)}
+                        aria-label="Hide shapes"
+                        title="Hide shapes"
+                        className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <XIcon className="size-3.5" />
+                      </button>
+                    </div>
+                    <ShapePicker
+                      customShapes={customShapes}
+                      onPick={(shape) => {
+                        addShape(shape);
+                        // On a phone, get the palette out of the way so the new shape is visible.
+                        if (isSmall) setPaletteOpen(false);
+                      }}
+                      onPickCustom={(points) => {
+                        addShape("custom", { points, aspect: normalizePoints(points).aspect });
+                        if (isSmall) setPaletteOpen(false);
+                      }}
+                      onNewCustom={() => setCustomDialog({ mode: "new" })}
+                    />
+                    <p className="px-0.5 text-[11px] leading-snug text-muted-foreground">
+                      {isSmall
+                        ? "Select a shape, then use Edit text. Drag its corners to resize."
+                        : "Double-click a shape to edit its text. Drag its corners to resize."}
+                    </p>
+                  </div>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-card shadow-md"
+                    onClick={() => setPaletteOpen(true)}
+                  >
+                    <ShapesIcon className="size-4" />
+                    Shapes
+                  </Button>
+                )}
               </Panel>
 
               {(selectedNode || selectedEdge) && (
-                <Panel position="top-right">
+                <Panel
+                  position={isSmall ? "bottom-center" : "top-right"}
+                  className={isSmall ? "w-[calc(100vw-4.5rem)] max-w-sm" : undefined}
+                >
                   {selectedNode && nodeData && (
                     <NodeInspector
+                      compact={isSmall}
                       shape={nodeData.shape ?? "rounded"}
                       color={nodeData.color ?? null}
                       customShapes={customShapes}
@@ -447,6 +517,7 @@ export default function FlowDiagramEditorPage() {
                         applyCustomToNode(selectedNode.id, pts, normalizePoints(pts).aspect)
                       }
                       onNewCustom={() => setCustomDialog({ mode: "new" })}
+                      onEditText={() => patchNodeData(selectedNode.id, { editSignal: Date.now() })}
                       onEditCustom={() =>
                         setCustomDialog({
                           mode: "edit",
@@ -461,6 +532,7 @@ export default function FlowDiagramEditorPage() {
                   )}
                   {selectedEdge && (
                     <EdgeInspector
+                      compact={isSmall}
                       pathType={(edgeData.pathType ?? "smoothstep") as EdgePathType}
                       arrow={
                         selectedEdge.markerEnd && selectedEdge.markerStart

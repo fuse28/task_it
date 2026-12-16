@@ -8,8 +8,11 @@ import { toast } from "sonner";
 import { getSafeRedirect } from "@/lib/redirect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
-import { CheckSquareIcon } from "lucide-react";
+import { Logo } from "@/components/Logo";
+import { AuthShowcase } from "@/components/AuthShowcase";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
   registerUser,
   loginUser,
@@ -183,27 +186,35 @@ export default function Auth() {
   const isBusy = isSubmitting || registerMutation.isPending || loginMutation.isPending;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 px-4">
+    <div className="grid min-h-screen bg-background lg:grid-cols-[1.1fr_1fr]">
+      <AuthShowcase />
+
+      <div className="relative flex flex-col px-6 py-8 sm:px-12">
+        <div className="flex items-center justify-between">
+          <div className="lg:invisible">
+            <Logo />
+          </div>
+          <ThemeToggle />
+        </div>
+
+        <div className="flex flex-1 items-center justify-center py-10">
       <form
         onSubmit={handleSubmit(onSubmit)}
-        className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-sm"
+        className="animate-fade-up w-full max-w-sm"
       >
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <div className="flex size-10 items-center justify-center rounded-lg bg-primary">
-            <CheckSquareIcon className="size-5 text-primary-foreground" />
-          </div>
-          <h1 className="text-xl font-semibold text-foreground">
+        <div className="mb-8 space-y-2">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
             {mode === "signup" ? "Create your account" : "Welcome back"}
           </h1>
           <p className="text-sm text-muted-foreground">
             {mode === "signup"
-              ? "Sign up to start organizing your projects"
-              : "Log in to continue to TaskIt"}
+              ? "Start organising your projects in minutes."
+              : "Log in to pick up where you left off."}
           </p>
         </div>
 
         {"root" in errors && errors.root?.message && (
-          <div className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+          <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive" role="alert">
             {errors.root.message}
           </div>
         )}
@@ -218,7 +229,7 @@ export default function Auth() {
                   required:
                     mode === "signup" ? "Please select an account type" : false,
                 })}
-                className="border-input h-9 w-full rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="border-input bg-card h-10 w-full rounded-lg border px-3 py-1 text-sm shadow-xs outline-none hover:border-ring/40 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 defaultValue=""
               >
                 <option value="" disabled>
@@ -269,9 +280,8 @@ export default function Auth() {
 
         <div className="mb-2 grid gap-1.5">
           <Label htmlFor="password">Password</Label>
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
             {...register("password", {
               required: "Password is required",
               minLength: {
@@ -287,7 +297,7 @@ export default function Auth() {
           )}
         </div>
 
-        <Button type="submit" disabled={isBusy} className="mt-4 w-full">
+        <Button type="submit" size="lg" variant="brand" disabled={isBusy} className="mt-5 w-full">
           {isBusy
             ? mode === "signup"
               ? "Signing up…"
@@ -313,7 +323,7 @@ export default function Auth() {
             <button
               type="button"
               onClick={switchToSignup}
-              className="text-primary hover:underline"
+              className="font-medium text-primary hover:underline"
             >
               Sign up
             </button>
@@ -324,13 +334,15 @@ export default function Auth() {
             <button
               type="button"
               onClick={switchToLogin}
-              className="text-primary hover:underline"
+              className="font-medium text-primary hover:underline"
             >
               Log in
             </button>
           </p>
         )}
       </form>
+        </div>
+      </div>
     </div>
   );
 }

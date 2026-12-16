@@ -5,7 +5,9 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  closestCorners,
+  closestCenter,
+  pointerWithin,
+  type CollisionDetection,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -22,6 +24,8 @@ import SectionTabs from "./SectionTabs";
 import StageColumn from "./StageColumn";
 import { TaskDetailModal } from "./TaskDetailModal";
 import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
+import { Skeleton } from "@/components/ui/skeleton";
 import { LayoutGridIcon } from "lucide-react";
 import { useCreateSection } from "../../hooks/useCreateSection";
 import { useSections } from "../../hooks/useSection";
@@ -29,6 +33,7 @@ import { useCreateStage } from "../../hooks/useCreateStage";
 import { useUpdateStage } from "../../hooks/useUpdateStage";
 import { useCreateTask } from "../../hooks/useCreateTask";
 import type { TeamMember, TaskSummary } from "../types";
+import { notifyError } from "@/lib/notify";
 
 interface Stage {
   id: number;
@@ -42,8 +47,42 @@ interface Section {
   stages: Stage[];
 }
 
+const kindOf = (id: string | number) => String(id).split("-")[0];
+
+/**
+ * Which drop zone is the pointer over?
+ * `closestCorners` (the library example) compares corner distances, which breaks when a
+ * column is very tall: a column with many cards has far-away bottom corners, so the small
+ * cards of the SOURCE column always look closer and you can never reach another stage.
+ * Using the pointer position instead is reliable for any column height.
+ */
+const collisionDetection: CollisionDetection = (args) => {
+  const kind = kindOf(args.active.id);
+  // Stages only collide with stages, section tabs with section tabs; tasks with everything.
+  const containers = args.droppableContainers.filter(
+    (c) => kind === "task" || kindOf(c.id) === kind
+  );
+  const scoped = { ...args, droppableContainers: containers };
+
+  if (kind === "task") {
+    const hits = pointerWithin(scoped);
+    if (hits.length > 0) return hits;
+    // Pointer is in a gap: fall back to the nearest stage column.
+    return closestCenter({
+      ...scoped,
+      droppableContainers: containers.filter((c) => kindOf(c.id) === "stage"),
+    });
+  }
+  return closestCenter(scoped);
+};
+
+// One shared empty array. A fresh `[]` default on every render would change the effect
+// dependencies below each time and cause an endless re-render loop when the request fails.
+const NO_SECTIONS: Section[] = [];
+
 export default function Board({ projectId, team }: { projectId: number; team: TeamMember[] }) {
-  const { data: sections = [], isLoading } = useSections(projectId);
+  const { data, isLoading, isError, error, refetch, isRefetching } = useSections(projectId);
+  const sections: Section[] = data ?? NO_SECTIONS;
   const createSection = useCreateSection(projectId);
   const createStage = useCreateStage(projectId);
   const updateStage = useUpdateStage(projectId);
@@ -110,7 +149,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     const count = items[stageId]?.length ?? 0;
     const note = count > 0 ? ` and its ${count} task${count === 1 ? "" : "s"}` : "";
     if (!window.confirm(`Delete this stage${note}? This cannot be undone.`)) return;
-    removeStage.mutate(stageId, { onError: () => toast.error("Failed to delete stage") });
+    removeStage.mutate(stageId, { onError: (error) => notifyError(error, "Failed to delete stage") });
   }
 
   function handleDeleteSection(sectionId: number) {
@@ -118,7 +157,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     const count = section?.stages.reduce((n: number, st: Stage) => n + st.tasks.length, 0) ?? 0;
     const note = count > 0 ? ` and all ${count} task${count === 1 ? "" : "s"} in it` : "";
     if (!window.confirm(`Delete section "${section?.title}"${note}? This cannot be undone.`)) return;
-    removeSection.mutate(sectionId, { onError: () => toast.error("Failed to delete section") });
+    removeSection.mutate(sectionId, { onError: (error) => notifyError(error, "Failed to delete section") });
   }
 
   function handleDragStart(e: DragStartEvent) {
@@ -170,7 +209,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
       if (to >= 0 && stages[to].id !== from) {
         reorderStage.mutate(
           { stageId: from, position: to },
-          { onError: () => toast.error("Failed to reorder stage") }
+          { onError: (error) => notifyError(error, "Failed to reorder stage") }
         );
       }
       return;
@@ -182,7 +221,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
         if (to >= 0) {
           reorderSection.mutate(
             { sectionId: from, position: to },
-            { onError: () => toast.error("Failed to reorder section") }
+            { onError: (error) => notifyError(error, "Failed to reorder section") }
           );
         }
       }
@@ -210,7 +249,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
       }
       moveTask.mutate(
         { taskId, stageId: targetStage.id, position: targetStage.tasks.length },
-        { onError: () => toast.error("Failed to move task") }
+        { onError: (error) => notifyError(error, "Failed to move task") }
       );
       toast.success(`Moved to ${targetSection.title}`);
       return;
@@ -237,7 +276,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     if (origin.stageId === stageId && origin.index === index) return;
     moveTask.mutate(
       { taskId, stageId, position: index },
-      { onError: () => toast.error("Failed to move task") }
+      { onError: (error) => notifyError(error, "Failed to move task") }
     );
   }
 
@@ -252,7 +291,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     if (stageTitle.trim() && activeSectionId) {
       createStage.mutate(
         { sectionId: activeSectionId, title: stageTitle.trim() },
-        { onError: () => toast.error("Failed to create stage") }
+        { onError: (error) => notifyError(error, "Failed to create stage") }
       );
       setStageTitle("");
       setAddingStage(false);
@@ -262,31 +301,41 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
   function handleAddTask(stageId: number, title: string) {
     createTask.mutate(
       { stageId, title },
-      { onError: () => toast.error("Failed to create task") }
+      { onError: (error) => notifyError(error, "Failed to create task") }
     );
   }
 
   function handleRenameStage(stageId: number, title: string) {
     updateStage.mutate(
       { stageId, title },
-      { onError: () => toast.error("Failed to rename stage") }
+      { onError: (error) => notifyError(error, "Failed to rename stage") }
     );
   }
 
   function handleAddSection(title: string) {
     createSection.mutate(title, {
-      onError: () => toast.error("Failed to create section"),
+      onError: (error) => notifyError(error, "Failed to create section"),
     });
   }
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading board...</p>;
+    return (
+      <div className="flex gap-4 overflow-hidden">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Skeleton key={i} className="h-72 w-72 shrink-0 rounded-2xl" />
+        ))}
+      </div>
+    );
+  }
+
+  if (isError && !data) {
+    return <ErrorState error={error} onRetry={() => refetch()} retrying={isRefetching} />;
   }
 
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
@@ -328,7 +377,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
           </SortableContext>
 
           {addingStage ? (
-            <div className="flex w-64 shrink-0 flex-col gap-2 rounded-xl bg-muted p-3">
+            <div className="flex w-72 shrink-0 flex-col gap-2 rounded-2xl border border-border/70 bg-muted/50 p-3">
               <input
                 autoFocus
                 value={stageTitle}
@@ -358,7 +407,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
           ) : (
             <button
               onClick={() => setAddingStage(true)}
-              className="flex h-12 w-64 shrink-0 items-center justify-center gap-1 rounded-xl bg-muted text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+              className="flex h-12 w-72 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-dashed border-border text-sm font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
             >
               <PlusIcon className="size-4" />
               Add stage

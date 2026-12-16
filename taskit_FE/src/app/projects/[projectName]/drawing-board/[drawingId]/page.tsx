@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { Tldraw, type Editor } from "tldraw";
 import { createTLStore, getSnapshot, loadSnapshot } from "@tldraw/editor";
 import "tldraw/tldraw.css";
 
 import MainLayout from "@/components/MainLayout";
+import { ErrorState } from "@/components/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InlineEditableText } from "@/components/InlineEditableText";
@@ -18,6 +18,7 @@ import {
   useDeleteDrawing,
 } from "../hooks/useDrawings";
 import { ArrowLeftIcon, CheckIcon, Loader2Icon, Trash2Icon } from "lucide-react";
+import { notifyError } from "@/lib/notify";
 
 type SaveStatus = "saved" | "dirty" | "saving" | "error";
 
@@ -30,7 +31,7 @@ export default function DrawingEditorPage() {
   }>();
   const id = Number(drawingId);
 
-  const { data: drawing, isLoading } = useDrawing(id);
+  const { data: drawing, isLoading, isError, error, refetch, isRefetching } = useDrawing(id);
   const updateDrawing = useUpdateDrawing(id, drawing?.projectId ?? 0);
   const deleteDrawing = useDeleteDrawing(drawing?.projectId ?? 0);
 
@@ -50,10 +51,10 @@ export default function DrawingEditorPage() {
         { data: getSnapshot(target) },
         {
           onSuccess: () => setStatus(dirty.current ? "dirty" : "saved"),
-          onError: () => {
+          onError: (error) => {
             dirty.current = true;
             setStatus("error");
-            toast.error("Failed to save changes");
+            notifyError(error, "Failed to save changes");
           },
         }
       );
@@ -113,13 +114,33 @@ export default function DrawingEditorPage() {
   }, []);
 
   function handleDelete() {
+    if (!window.confirm(`Delete "${drawing?.name ?? "this whiteboard"}"? This cannot be undone.`)) return;
     deleteDrawing.mutate(id, {
       onSuccess: () => router.push(`/projects/${projectName}/drawing-board`),
-      onError: () => toast.error("Failed to delete drawing"),
+      onError: (error) => notifyError(error, "Failed to delete drawing"),
     });
   }
 
   if (!isAuthenticated) return null;
+
+  // Loading failed (missing, no access, offline...): say so, with a way out, instead of an endless skeleton.
+  if (isError && !drawing) {
+    return (
+      <MainLayout>
+        <ErrorState
+          error={error}
+          onRetry={() => refetch()}
+          retrying={isRefetching}
+          action={
+            <Button variant="ghost" onClick={() => router.push(`/projects/${projectName}/drawing-board`)}>
+              <ArrowLeftIcon className="size-4" />
+              Back
+            </Button>
+          }
+        />
+      </MainLayout>
+    );
+  }
 
   return (
     <MainLayout>
@@ -138,7 +159,9 @@ export default function DrawingEditorPage() {
             ) : (
               <InlineEditableText
                 value={drawing.name}
-                onSave={(next) => updateDrawing.mutate({ name: next })}
+                onSave={(next) =>
+                  updateDrawing.mutate({ name: next }, { onError: (error) => notifyError(error, "Failed to rename drawing") })
+                }
                 allowEmpty={false}
                 className="text-xl font-semibold text-foreground"
               />

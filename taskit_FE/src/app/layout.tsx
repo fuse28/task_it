@@ -1,7 +1,18 @@
 import "./globals.css";
+import type { Metadata } from "next";
+import { Geist, Geist_Mono } from "next/font/google";
 import { QueryProvider } from "../providers/QueryProvider";
 import Script from "next/script";
 import { Toaster } from "@/components/ui/sonner";
+import { NetworkStatus } from "@/components/NetworkStatus";
+
+const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"], display: "swap" });
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], display: "swap" });
+
+export const metadata: Metadata = {
+  title: { default: "TaskIt", template: "%s · TaskIt" },
+  description: "Plan work, ship faster. Boards, diagrams, whiteboards and an AI assistant in one workspace.",
+};
 
 const themeInitScript = `
 (function() {
@@ -20,12 +31,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
         <QueryProvider>
+          <NetworkStatus />
           {children}
           <Toaster richColors position="top-right" />
           <Script

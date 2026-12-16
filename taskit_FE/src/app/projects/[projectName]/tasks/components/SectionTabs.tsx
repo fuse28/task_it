@@ -44,7 +44,8 @@ function SectionTab({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group/tab flex items-center rounded-md",
+        "group/tab flex items-center rounded-lg transition-colors",
+        active ? "bg-card shadow-soft" : "hover:bg-card/50",
         taskIsOver && "bg-primary/15 ring-2 ring-primary/50",
         isDragging && "opacity-60"
       )}
@@ -54,9 +55,9 @@ function SectionTab({
       <button
         onClick={() => onSelect(section.id)}
         className={cn(
-          "whitespace-nowrap px-3 py-2 text-sm transition-colors",
+          "whitespace-nowrap px-3.5 py-1.5 text-sm transition-colors",
           active
-            ? "border-b-2 border-primary font-semibold text-foreground"
+            ? "font-semibold text-foreground"
             : "text-muted-foreground hover:text-foreground"
         )}
       >
@@ -94,7 +95,8 @@ export default function SectionTabs({
   }
 
   return (
-    <div className="flex items-center gap-2 overflow-x-auto border-b border-border pb-2">
+    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="inline-flex items-center gap-1 rounded-xl bg-muted p-1">
       <SortableContext
         items={sections.map((s) => `section-${s.id}`)}
         strategy={horizontalListSortingStrategy}
@@ -109,6 +111,7 @@ export default function SectionTabs({
           />
         ))}
       </SortableContext>
+      </div>
 
       {adding ? (
         <div className="ml-2 flex items-center gap-2">
@@ -139,7 +142,7 @@ export default function SectionTabs({
       ) : (
         <button
           onClick={() => setAdding(true)}
-          className="ml-2 flex items-center gap-1 whitespace-nowrap text-sm font-medium text-primary hover:text-primary/80"
+          className="ml-1 flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-primary/10"
         >
           <PlusIcon className="size-4" />
           Section

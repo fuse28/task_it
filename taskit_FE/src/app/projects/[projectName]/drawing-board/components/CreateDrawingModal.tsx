@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
   DialogClose,
 } from "@/components/ui/dialog";
@@ -24,6 +24,7 @@ import {
 import { useAllProjects } from "@/app/projects/hooks/project";
 import { useCreateDrawing } from "../hooks/useDrawings";
 import { slugify } from "@/lib/utils";
+import { notifyError } from "@/lib/notify";
 
 interface CreateDrawingModalProps {
   open: boolean;
@@ -73,7 +74,7 @@ export function CreateDrawingModal({
             router.push(`/projects/${slug}/drawing-board/${drawing.id}`);
           }
         },
-        onError: () => toast.error("Failed to create drawing"),
+        onError: (error) => notifyError(error, "Failed to create drawing"),
       }
     );
   }
@@ -83,7 +84,8 @@ export function CreateDrawingModal({
       <DialogContent className="sm:max-w-[425px]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>New Drawing</DialogTitle>
+            <DialogTitle>New whiteboard</DialogTitle>
+            <DialogDescription>Give it a name. You can rename it any time.</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4 py-4">
@@ -122,8 +124,8 @@ export function CreateDrawingModal({
                 Cancel
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={createDrawing.isPending}>
-              {createDrawing.isPending ? "Creating..." : "Create"}
+            <Button type="submit" variant="brand" disabled={createDrawing.isPending}>
+              {createDrawing.isPending ? "Creating…" : "Create whiteboard"}
             </Button>
           </DialogFooter>
         </form>

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { MenuIcon } from "lucide-react";
 import Sidebar from "./MainSidebar";
 import ProjectSidebar from "./ProjectSidebar";
+import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
@@ -21,7 +22,8 @@ export default function MainLayout({ children }: MainLayoutProps) {
 
   return (
     <div className="flex min-h-screen bg-background">
-      <div className="hidden md:block">
+      {/* Sidebar stays put while the page scrolls */}
+      <div className="sticky top-0 hidden h-screen md:block">
         <ActiveSidebar />
       </div>
 
@@ -33,13 +35,15 @@ export default function MainLayout({ children }: MainLayoutProps) {
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-3 border-b border-border p-3 md:hidden">
-          <Button variant="ghost" size="icon" onClick={() => setMobileNavOpen(true)}>
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-background/80 px-4 py-3 backdrop-blur-md md:hidden">
+          <Button variant="ghost" size="icon" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation">
             <MenuIcon className="size-5" />
           </Button>
-          <span className="font-semibold text-foreground">TaskIt</span>
-        </div>
-        <main className="flex-1 overflow-auto p-4 sm:p-6">{children}</main>
+          <Logo />
+        </header>
+        <main className="flex-1 overflow-auto px-4 py-6 sm:px-8 sm:py-8">
+          <div className="animate-fade-in mx-auto w-full max-w-[1600px]">{children}</div>
+        </main>
       </div>
     </div>
   );

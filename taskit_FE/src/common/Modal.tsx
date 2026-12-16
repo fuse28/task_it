@@ -5,6 +5,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
   DialogClose,
 } from "@/components/ui/dialog";
@@ -54,10 +55,11 @@ export default function CreateProjectModal({
   return (
     <div>
       <Dialog open={visible} onOpenChange={setVisible}>
-        <DialogContent className="sm:max-w-[425px]">
+        <DialogContent className="sm:max-w-md">
           <form onSubmit={handleSubmit(onSave)}>
             <DialogHeader>
-              <DialogTitle>Name Project</DialogTitle>
+              <DialogTitle>New project</DialogTitle>
+              <DialogDescription>A project holds your board, diagrams and whiteboards.</DialogDescription>
             </DialogHeader>
             <div className="grid gap-4">
               <div className="grid gap-3 mt-5">
@@ -91,8 +93,8 @@ export default function CreateProjectModal({
               <DialogClose asChild>
                 <Button variant="outline">Cancel</Button>
               </DialogClose>
-              <Button type="submit" disabled={isPending}>
-                {isPending ? "Saving..." : "Save"}
+              <Button type="submit" variant="brand" disabled={isPending}>
+                {isPending ? "Creating…" : "Create project"}
               </Button>
             </DialogFooter>
           </form>
