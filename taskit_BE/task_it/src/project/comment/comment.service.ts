@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProjectAccessService } from '../project-access.service';
+import { KnowledgeService } from '../../knowledge/knowledge.service';
 
 const userSelect = { id: true, name: true, email: true };
 
@@ -9,6 +10,7 @@ export class CommentService {
   constructor(
     private prisma: PrismaService,
     private projectAccess: ProjectAccessService,
+    private knowledge: KnowledgeService,
   ) {}
 
   async create(
@@ -18,7 +20,7 @@ export class CommentService {
     mentionedUserIds: number[] = [],
   ) {
     await this.projectAccess.assertTaskMember(authorId, taskId);
-    return this.prisma.comment.create({
+    const created = await this.prisma.comment.create({
       data: {
         taskId,
         authorId,
@@ -30,6 +32,8 @@ export class CommentService {
         mentions: { select: userSelect },
       },
     });
+    this.knowledge.scheduleReindexTask(taskId); // comments are searchable by the AI assistant
+    return created;
   }
 
   async update(
@@ -44,7 +48,7 @@ export class CommentService {
       throw new ForbiddenException('You can only edit your own comments');
     }
 
-    return this.prisma.comment.update({
+    const updated = await this.prisma.comment.update({
       where: { id },
       data: {
         content,
@@ -55,6 +59,8 @@ export class CommentService {
         mentions: { select: userSelect },
       },
     });
+    this.knowledge.scheduleReindexTask(comment.taskId);
+    return updated;
   }
 
   async delete(id: number, userId: number) {
@@ -64,6 +70,8 @@ export class CommentService {
       throw new ForbiddenException('You can only delete your own comments');
     }
 
-    return this.prisma.comment.delete({ where: { id } });
+    const deleted = await this.prisma.comment.delete({ where: { id } });
+    this.knowledge.scheduleReindexTask(comment.taskId);
+    return deleted;
   }
 }

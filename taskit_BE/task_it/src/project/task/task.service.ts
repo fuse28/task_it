@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProjectAccessService } from '../project-access.service';
 import { UpdateTaskDto } from './task.dto';
+import { KnowledgeService } from '../../knowledge/knowledge.service';
 
 const userSelect = { id: true, name: true, email: true };
 
@@ -10,6 +11,7 @@ export class TaskService {
   constructor(
     private prisma: PrismaService,
     private projectAccess: ProjectAccessService,
+    private knowledge: KnowledgeService,
   ) {}
 
   async findAll(stageId: number, userId: number) {
@@ -47,7 +49,7 @@ export class TaskService {
     await this.projectAccess.assertStageMember(userId, stageId);
     const count = await this.prisma.task.count({ where: { stageId } });
 
-    return this.prisma.task.create({
+    const created = await this.prisma.task.create({
       data: {
         stageId,
         title,
@@ -55,13 +57,15 @@ export class TaskService {
         position: count,
       },
     });
+    this.knowledge.scheduleReindexTask(created.id); // keep the AI search index current
+    return created;
   }
 
   async update(id: number, data: UpdateTaskDto, userId: number) {
     await this.projectAccess.assertTaskMember(userId, id);
     const { assigneeIds, dueDate, ...rest } = data;
 
-    return this.prisma.task.update({
+    const updated = await this.prisma.task.update({
       where: { id },
       data: {
         ...rest,
@@ -74,6 +78,8 @@ export class TaskService {
       },
       include: { assignees: { select: userSelect } },
     });
+    this.knowledge.scheduleReindexTask(id);
+    return updated;
   }
 
   /** Move a task to `stageId` at `position`, re-indexing both affected stages. */
@@ -95,7 +101,7 @@ export class TaskService {
       throw new BadRequestException('Cannot move a task to another project');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const moved = await this.prisma.$transaction(async (tx) => {
       const targetTasks = await tx.task.findMany({
         where: { stageId, NOT: { id } },
         orderBy: { position: 'asc' },
@@ -126,6 +132,9 @@ export class TaskService {
       }
       return { id, stageId, position: index };
     });
+    // The indexed text mentions the task's stage, so a change of stage needs a re-index.
+    if (task.stageId !== stageId) this.knowledge.scheduleReindexTask(id);
+    return moved;
   }
 
   async delete(id: number, userId: number) {

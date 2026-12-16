@@ -1,8 +1,5 @@
 import {
-  BadGatewayException,
   BadRequestException,
-  HttpException,
-  HttpStatus,
   Injectable,
   Logger,
 } from '@nestjs/common';
@@ -13,6 +10,9 @@ import { ProjectAccessService } from '../project/project-access.service';
 import { TaskService } from '../project/task/task.service';
 import { TASK_PRIORITIES } from '../project/task/task.dto';
 import { PlannedTaskDto } from './ai.dto';
+import { AiLimiter } from './ai-limiter';
+import { toAiException } from './ai-errors';
+import { UsageService, UsageTracker } from './usage.service';
 import { createChatModel } from './llm';
 
 /**
@@ -62,33 +62,17 @@ Rules:
   ['human', '<board>\n{board}\n</board>\n\nGoal: {goal}'],
 ]);
 
-// Tiny in-memory limiter: a cost guard while you learn. Replace with Redis/etc. in production.
-const WINDOW_MS = 10 * 60 * 1000;
-const MAX_CALLS_PER_WINDOW = 15;
-
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
-  private readonly calls = new Map<number, number[]>();
 
   constructor(
     private prisma: PrismaService,
     private projectAccess: ProjectAccessService,
     private taskService: TaskService,
+    private limiter: AiLimiter,
+    private usage: UsageService,
   ) {}
-
-  private enforceRateLimit(userId: number) {
-    const now = Date.now();
-    const recent = (this.calls.get(userId) ?? []).filter((t) => now - t < WINDOW_MS);
-    if (recent.length >= MAX_CALLS_PER_WINDOW) {
-      throw new HttpException(
-        'Too many AI requests. Please wait a few minutes.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-    recent.push(now);
-    this.calls.set(userId, recent);
-  }
 
   /** Loads the board as compact text for the prompt, plus the set of valid stage ids. */
   private async loadBoard(projectId: number) {
@@ -125,7 +109,8 @@ export class AiService {
    */
   async planTasks(projectId: number, goal: string, userId: number) {
     await this.projectAccess.assertProjectMember(userId, projectId);
-    this.enforceRateLimit(userId);
+    this.limiter.consume(userId);
+    await this.usage.assertWithinBudget(userId);
 
     const board = await this.loadBoard(projectId);
     if (board.stages.size === 0) {
@@ -134,18 +119,21 @@ export class AiService {
 
     // LEARNING NOTE - a "chain": prompt -> model -> (schema-checked output).
     // `.pipe()` connects LangChain "runnables"; each step's output feeds the next.
-    const model = createChatModel().withStructuredOutput(PlanSchema, {
+    const model = createChatModel({ maxTokens: 6000 }).withStructuredOutput(PlanSchema, {
       // Use Claude's native JSON-schema mode (not forced tool calls, which newer models reject).
       method: 'jsonSchema',
     });
     const chain = prompt.pipe(model);
 
     let plan: z.infer<typeof PlanSchema>;
+    const tracker = new UsageTracker();
     try {
-      plan = await chain.invoke({ board: board.text, goal });
+      plan = await chain.invoke({ board: board.text, goal }, { callbacks: [tracker] });
     } catch (error) {
       this.logger.error(`planTasks failed: ${(error as Error).message}`);
-      throw new BadGatewayException('The AI request failed. Please try again.');
+      throw toAiException(error);
+    } finally {
+      await this.usage.record(userId, tracker);
     }
 
     // Never trust model output blindly: fix or drop anything that doesn't match reality.

@@ -5,6 +5,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsUUID,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -16,7 +17,7 @@ import { TASK_PRIORITIES } from '../project/task/task.dto';
 export class PlanTasksDto {
   @IsString()
   @IsNotEmpty()
-  @MaxLength(1000)
+  @MaxLength(500)
   goal: string;
 }
 
@@ -46,4 +47,25 @@ export class ApplyPlanDto {
   @ValidateNested({ each: true })
   @Type(() => PlannedTaskDto)
   tasks: PlannedTaskDto[];
+}
+
+export class ChatDto {
+  @IsOptional()
+  @IsUUID()
+  threadId?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1500)
+  message: string;
+}
+
+export class ResumeDto {
+  @IsUUID()
+  threadId: string;
+
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  approvedIds: string[];
 }

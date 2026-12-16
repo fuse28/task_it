@@ -20,8 +20,10 @@
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@langchain/anthropic": "^1.6.6",
     "@langchain/core": "^1.5.0",
+    "@langchain/langgraph": "^1.7.5",
     "@nestjs/common": "^11.0.1",
     "@nestjs/core": "^11.0.1",
     "@nestjs/jwt": "^11.0.2",

@@ -1,0 +1,257 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import { chunkText } from './chunking';
+import { EmbeddingsService } from './embeddings.service';
+
+export interface KnowledgeHit {
+  taskId: number;
+  sourceType: string;
+  sourceId: number;
+  content: string;
+  score: number;
+}
+
+interface CachedChunk {
+  taskId: number;
+  sourceType: string;
+  sourceId: number;
+  content: string;
+  vector: Float32Array;
+}
+
+interface DesiredChunk {
+  sourceType: 'task' | 'comment';
+  sourceId: number;
+  ordinal: number;
+  content: string;
+}
+
+const REINDEX_DEBOUNCE_MS = 2000;
+
+const keyOf = (c: { sourceType: string; sourceId: number; ordinal: number; contentHash: string }) =>
+  `${c.sourceType}:${c.sourceId}:${c.ordinal}:${c.contentHash}`;
+
+/**
+ * LEARNING NOTE - the "vector store".
+ * It does three jobs:
+ *   1. INDEX   - turn task/comment text into chunks, embed them, save them (KnowledgeChunk).
+ *   2. SYNC    - re-index when the text changes, so answers are never based on stale data.
+ *   3. SEARCH  - embed the question, compare with every chunk, return the closest ones.
+ * Search is a plain loop over vectors (a dot product each). That is fast enough for the size of
+ * a project board; at larger scale you would let pgvector or another vector database do it.
+ */
+@Injectable()
+export class KnowledgeService {
+  private readonly logger = new Logger(KnowledgeService.name);
+  private readonly cache = new Map<number, CachedChunk[]>(); // projectId -> loaded vectors
+  private readonly timers = new Map<number, NodeJS.Timeout>();
+  private readonly projectIndexing = new Map<number, Promise<unknown>>();
+
+  constructor(
+    private prisma: PrismaService,
+    private embeddings: EmbeddingsService,
+  ) {}
+
+  private hash(content: string) {
+    return createHash('sha1').update(`${this.embeddings.model}\n${content}`).digest('hex');
+  }
+
+  /** Everything searchable about one task, already split into chunks. */
+  private async desiredChunks(taskId: number) {
+    const task = await this.prisma.task.findUnique({
+      where: { id: taskId },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        priority: true,
+        labels: true,
+        dueDate: true,
+        stage: { select: { title: true, section: { select: { projectId: true, title: true } } } },
+        comments: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            content: true,
+            createdAt: true,
+            author: { select: { name: true, email: true } },
+          },
+        },
+      },
+    });
+    if (!task) return null;
+
+    const chunks: DesiredChunk[] = [];
+    // Each chunk starts with a short header naming its task. Without it a chunk like
+    // "we agreed on option B" has no context and would be impossible to retrieve or cite.
+    const taskHeader = `Task #${task.id} "${task.title}"`;
+    const facts = [
+      `in ${task.stage.section.title} / ${task.stage.title}`,
+      task.priority !== 'none' ? `priority ${task.priority}` : '',
+      task.labels.length ? `labels ${task.labels.join(', ')}` : '',
+      task.dueDate ? `due ${task.dueDate.toISOString().slice(0, 10)}` : '',
+    ].filter(Boolean);
+    const body = [facts.join(', '), task.description ?? ''].filter(Boolean).join('\n\n');
+    const pieces = chunkText(body);
+    (pieces.length ? pieces : ['']).forEach((piece, ordinal) => {
+      chunks.push({
+        sourceType: 'task',
+        sourceId: task.id,
+        ordinal,
+        content: piece ? `${taskHeader}\n${piece}` : taskHeader,
+      });
+    });
+
+    for (const comment of task.comments) {
+      const who = comment.author.name || comment.author.email;
+      const header = `Comment on task #${task.id} "${task.title}" by ${who} (${comment.createdAt
+        .toISOString()
+        .slice(0, 10)})`;
+      chunkText(comment.content).forEach((piece, ordinal) => {
+        chunks.push({
+          sourceType: 'comment',
+          sourceId: comment.id,
+          ordinal,
+          content: `${header}\n${piece}`,
+        });
+      });
+    }
+    return { projectId: task.stage.section.projectId, chunks };
+  }
+
+  /**
+   * Bring the index of one task up to date. Unchanged chunks are kept (so we do not pay to
+   * re-embed them), changed or removed ones are replaced.
+   */
+  async reindexTask(taskId: number) {
+    const desired = await this.desiredChunks(taskId);
+    if (!desired) return { added: 0, removed: 0 }; // task deleted; rows are removed by cascade
+
+    const withHash = desired.chunks.map((c) => ({ ...c, contentHash: this.hash(c.content) }));
+    const existing = await this.prisma.knowledgeChunk.findMany({
+      where: { taskId },
+      select: { id: true, sourceType: true, sourceId: true, ordinal: true, contentHash: true, embeddingModel: true },
+    });
+
+    const wanted = new Set(withHash.map(keyOf));
+    const have = new Set(
+      existing.filter((e) => e.embeddingModel === this.embeddings.model).map(keyOf),
+    );
+
+    const removeIds = existing
+      .filter((e) => e.embeddingModel !== this.embeddings.model || !wanted.has(keyOf(e)))
+      .map((e) => e.id);
+    const toAdd = withHash.filter((c) => !have.has(keyOf(c)));
+
+    const vectors = await this.embeddings.embed(toAdd.map((c) => c.content));
+
+    await this.prisma.$transaction([
+      this.prisma.knowledgeChunk.deleteMany({ where: { id: { in: removeIds } } }),
+      this.prisma.knowledgeChunk.createMany({
+        data: toAdd.map((c, i) => ({
+          projectId: desired.projectId,
+          taskId,
+          sourceType: c.sourceType,
+          sourceId: c.sourceId,
+          ordinal: c.ordinal,
+          content: c.content,
+          contentHash: c.contentHash,
+          embeddingModel: this.embeddings.model,
+          embedding: vectors[i],
+        })),
+      }),
+    ]);
+
+    this.cache.delete(desired.projectId);
+    return { added: toAdd.length, removed: removeIds.length };
+  }
+
+  /**
+   * Called whenever a task or comment changes. Fire-and-forget: saving a task must never fail
+   * or slow down because of the AI index. Rapid edits are merged by a short debounce.
+   */
+  scheduleReindexTask(taskId: number) {
+    const pending = this.timers.get(taskId);
+    if (pending) clearTimeout(pending);
+    this.timers.set(
+      taskId,
+      setTimeout(() => {
+        this.timers.delete(taskId);
+        this.reindexTask(taskId).catch((error) =>
+          this.logger.warn(`Reindex of task ${taskId} failed: ${(error as Error).message}`),
+        );
+      }, REINDEX_DEBOUNCE_MS),
+    );
+  }
+
+  /** Index every task in a project (used the first time, and as a manual "rebuild"). */
+  async reindexProject(projectId: number) {
+    const tasks = await this.prisma.task.findMany({
+      where: { stage: { section: { projectId } } },
+      select: { id: true },
+    });
+    let added = 0;
+    let removed = 0;
+    for (const { id } of tasks) {
+      const result = await this.reindexTask(id);
+      added += result.added;
+      removed += result.removed;
+    }
+    this.logger.log(`Indexed project ${projectId}: ${tasks.length} tasks, +${added} -${removed} chunks`);
+    return { tasks: tasks.length, added, removed };
+  }
+
+  /** First use in a project: build the index once (concurrent callers share the same work). */
+  private async ensureIndexed(projectId: number) {
+    const count = await this.prisma.knowledgeChunk.count({
+      where: { projectId, embeddingModel: this.embeddings.model },
+    });
+    if (count > 0) return;
+    let running = this.projectIndexing.get(projectId);
+    if (!running) {
+      running = this.reindexProject(projectId).finally(() => this.projectIndexing.delete(projectId));
+      this.projectIndexing.set(projectId, running);
+    }
+    await running;
+  }
+
+  private async load(projectId: number): Promise<CachedChunk[]> {
+    const cached = this.cache.get(projectId);
+    if (cached) return cached;
+    const rows = await this.prisma.knowledgeChunk.findMany({
+      where: { projectId, embeddingModel: this.embeddings.model },
+      select: { taskId: true, sourceType: true, sourceId: true, content: true, embedding: true },
+    });
+    const chunks = rows.map((r) => ({ ...r, vector: Float32Array.from(r.embedding) }));
+    this.cache.set(projectId, chunks);
+    return chunks;
+  }
+
+  /**
+   * Semantic search inside ONE project. The projectId filter is what keeps projects apart:
+   * a chunk from another project can never be returned.
+   * Scores are cosine similarity (-1..1). With this model, ~0.3+ is usually relevant.
+   */
+  async search(projectId: number, query: string, k = 6, minScore = 0.2): Promise<KnowledgeHit[]> {
+    await this.ensureIndexed(projectId);
+    const [queryVector] = await this.embeddings.embed([query]);
+    const chunks = await this.load(projectId);
+
+    const scored: KnowledgeHit[] = [];
+    for (const chunk of chunks) {
+      let score = 0;
+      for (let i = 0; i < queryVector.length; i++) score += queryVector[i] * chunk.vector[i];
+      if (score >= minScore) {
+        scored.push({
+          taskId: chunk.taskId,
+          sourceType: chunk.sourceType,
+          sourceId: chunk.sourceId,
+          content: chunk.content,
+          score,
+        });
+      }
+    }
+    return scored.sort((a, b) => b.score - a.score).slice(0, k);
+  }
+}
