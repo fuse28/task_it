@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { AllExceptionsFilter } from './common/all-exceptions.filter';
 
 process.loadEnvFile();
 
@@ -13,6 +14,9 @@ async function bootstrap() {
 
   // Enable CORS
   app.enableCors();
+
+  // One consistent, safe error format for every failure (see the filter for details).
+  app.useGlobalFilters(new AllExceptionsFilter());
 
   // Global validation pipe
   app.useGlobalPipes(
