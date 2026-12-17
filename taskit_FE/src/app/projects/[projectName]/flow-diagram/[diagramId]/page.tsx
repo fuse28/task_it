@@ -397,7 +397,7 @@ export default function FlowDiagramEditorPage() {
                   updateDiagram.mutate({ name: next }, { onError: (error) => notifyError(error, "Failed to rename diagram") })
                 }
                 allowEmpty={false}
-                className="text-xl font-semibold text-foreground"
+                className="truncate text-xl font-semibold text-foreground"
               />
             )}
           </div>

@@ -6,6 +6,7 @@ import {
   createDrawing,
   updateDrawing,
   deleteDrawing,
+  type DrawingDetail,
 } from "../service/drawing.service";
 
 export function useDrawings(projectId: number) {
@@ -40,8 +41,12 @@ export function useUpdateDrawing(id: number, projectId: number) {
   return useMutation({
     mutationFn: (data: { name?: string; data?: Partial<TLEditorSnapshot> }) =>
       updateDrawing(id, data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["drawing", id] });
+    onSuccess: (saved) => {
+      // Patch only the cheap fields. Re-fetching the whole drawing after EVERY autosave would re-download
+      // megabytes for nothing: the editor already holds the newest content.
+      qc.setQueryData<DrawingDetail>(["drawing", id], (old) =>
+        old ? { ...old, name: saved.name, updatedAt: saved.updatedAt } : old
+      );
       qc.invalidateQueries({ queryKey: ["drawings", projectId] });
     },
   });

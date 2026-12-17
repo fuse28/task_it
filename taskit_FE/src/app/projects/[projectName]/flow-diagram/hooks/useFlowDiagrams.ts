@@ -6,6 +6,7 @@ import {
   updateFlowDiagram,
   deleteFlowDiagram,
   type FlowDiagramData,
+  type FlowDiagramDetail,
 } from "../service/flowDiagram.service";
 
 export function useFlowDiagrams(projectId: number) {
@@ -40,8 +41,11 @@ export function useUpdateFlowDiagram(id: number, projectId: number) {
   return useMutation({
     mutationFn: (data: { name?: string; data?: FlowDiagramData }) =>
       updateFlowDiagram(id, data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["flow-diagram", id] });
+    onSuccess: (saved) => {
+      // Patch only the cheap fields; the editor already holds the newest diagram, so do not re-download it.
+      qc.setQueryData<FlowDiagramDetail>(["flow-diagram", id], (old) =>
+        old ? { ...old, name: saved.name, updatedAt: saved.updatedAt } : old
+      );
       qc.invalidateQueries({ queryKey: ["flow-diagrams", projectId] });
     },
   });
