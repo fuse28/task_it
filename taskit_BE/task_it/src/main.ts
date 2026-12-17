@@ -1,10 +1,13 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { existsSync } from 'fs';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 
-process.loadEnvFile();
+// Local development reads .env. In production (Docker, Render, AWS...) the platform injects real
+// environment variables and there is no .env file, so loading must be optional.
+if (existsSync('.env')) process.loadEnvFile();
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -12,8 +15,10 @@ async function bootstrap() {
   // Drawings and diagrams are stored as JSON; the 100kb default is too small.
   app.useBodyParser('json', { limit: '25mb' });
 
-  // Enable CORS
-  app.enableCors();
+  // CORS: set CORS_ORIGIN to your frontend URL(s), comma-separated, in production.
+  // Left unset (local development) every origin is allowed.
+  const origins = process.env.CORS_ORIGIN?.split(',').map((o) => o.trim()).filter(Boolean);
+  app.enableCors(origins?.length ? { origin: origins } : undefined);
 
   // One consistent, safe error format for every failure (see the filter for details).
   app.useGlobalFilters(new AllExceptionsFilter());

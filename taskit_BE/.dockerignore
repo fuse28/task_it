@@ -1,0 +1,11 @@
+node_modules
+**/node_modules
+task_it/dist
+dist
+.env
+.env.*
+generated
+**/*.log
+.git
+task_it/test
+task_it/README.md

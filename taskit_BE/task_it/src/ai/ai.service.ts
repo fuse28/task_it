@@ -109,7 +109,7 @@ export class AiService {
    */
   async planTasks(projectId: number, goal: string, userId: number) {
     await this.projectAccess.assertProjectMember(userId, projectId);
-    this.limiter.consume(userId);
+    await this.limiter.consume(userId);
     await this.usage.assertWithinBudget(userId);
 
     const board = await this.loadBoard(projectId);

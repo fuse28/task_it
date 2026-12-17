@@ -10,7 +10,6 @@ import {
 import {
   END,
   interrupt,
-  MemorySaver,
   MessagesAnnotation,
   START,
   StateGraph,
@@ -25,6 +24,7 @@ import {
   ProjectSnapshot,
   WRITE_TOOL_NAMES,
 } from './assistant-tools';
+import type { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
 import { createChatModel, createGuardModel } from './llm';
 
 /** What a tool message tells the UI. Stored on ToolMessage.artifact. */
@@ -41,7 +41,7 @@ export interface GraphDeps {
   projectBrief: () => Promise<string>;
   /** Semantic search over task descriptions and comments of this project (RAG). */
   searchKnowledge: KnowledgeSearch;
-  checkpointer: MemorySaver;
+  checkpointer: BaseCheckpointSaver;
 }
 
 function systemPrompt() {

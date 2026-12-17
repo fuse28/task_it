@@ -1,28 +1,34 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * A tiny in-memory cost guard: each user gets a fixed number of AI requests per window.
- * Good enough while learning; use Redis (shared across servers) in production.
+ * Per-user request limiter (sliding window), kept in the DATABASE so every server instance and
+ * every restart sees the same counts. (An in-memory Map would reset on each serverless cold start.)
  */
-// NOTE: no constructor parameters on purpose. Nest would try to inject every parameter
-// (even ones with default values) and fail to resolve them.
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_CALLS = 30;
 
 @Injectable()
 export class AiLimiter {
-  private readonly calls = new Map<number, number[]>();
+  constructor(private prisma: PrismaService) {}
 
-  consume(userId: number) {
-    const now = Date.now();
-    const recent = (this.calls.get(userId) ?? []).filter((t) => now - t < WINDOW_MS);
-    if (recent.length >= MAX_CALLS) {
+  async consume(userId: number) {
+    const since = new Date(Date.now() - WINDOW_MS);
+    const recent = await this.prisma.aiRequestLog.count({
+      where: { userId, createdAt: { gte: since } },
+    });
+    if (recent >= MAX_CALLS) {
       throw new HttpException(
         'Too many AI requests. Please wait a few minutes.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    recent.push(now);
-    this.calls.set(userId, recent);
+    await this.prisma.aiRequestLog.create({ data: { userId } });
+    // Housekeeping: drop rows older than the window (cheap, indexed, and keeps the table small).
+    if (Math.random() < 0.05) {
+      await this.prisma.aiRequestLog
+        .deleteMany({ where: { createdAt: { lt: since } } })
+        .catch(() => undefined);
+    }
   }
 }

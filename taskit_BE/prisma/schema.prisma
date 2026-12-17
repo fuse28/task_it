@@ -170,3 +170,24 @@ model AiUsage {
 
   @@unique([userId, day])
 }
+
+// An assistant conversation. The graph state itself lives in the checkpointer tables;
+// this row binds a thread to its owner and remembers which proposals are awaiting approval.
+model AiThread {
+  id        String   @id
+  userId    Int
+  projectId Int
+  pending   String[]
+  touchedAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// One row per AI request: the shared (multi-server) sliding-window rate limiter.
+model AiRequestLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}

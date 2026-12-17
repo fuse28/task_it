@@ -34,6 +34,11 @@ export class UsageTracker extends BaseCallbackHandler {
 
 /** Default budget per user per UTC day (input + output tokens). Override with AI_DAILY_TOKEN_LIMIT. */
 const DEFAULT_DAILY_LIMIT = 200_000;
+/**
+ * Ceiling for ALL users together per UTC day. One API key pays for everyone, so this bounds the
+ * worst case no matter how many accounts exist. Override with AI_GLOBAL_DAILY_TOKEN_LIMIT.
+ */
+const DEFAULT_GLOBAL_DAILY_LIMIT = 2_000_000;
 
 @Injectable()
 export class UsageService {
@@ -45,12 +50,39 @@ export class UsageService {
     return Number(process.env.AI_DAILY_TOKEN_LIMIT) || DEFAULT_DAILY_LIMIT;
   }
 
+  get globalDailyLimit() {
+    return Number(process.env.AI_GLOBAL_DAILY_TOKEN_LIMIT) || DEFAULT_GLOBAL_DAILY_LIMIT;
+  }
+
+  /** Kill switch: set AI_ENABLED=false and restart to turn every AI feature off immediately. */
+  get enabled() {
+    return (process.env.AI_ENABLED ?? 'true').toLowerCase() !== 'false';
+  }
+
   private today() {
     return new Date().toISOString().slice(0, 10);
   }
 
   /** Call BEFORE doing any model work. Throws 429 once the user has used up today's budget. */
   async assertWithinBudget(userId: number) {
+    if (!this.enabled) {
+      throw new HttpException(
+        'The AI assistant is temporarily unavailable.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    const total = await this.prisma.aiUsage.aggregate({
+      where: { day: this.today() },
+      _sum: { inputTokens: true, outputTokens: true },
+    });
+    const usedByEveryone = (total._sum.inputTokens ?? 0) + (total._sum.outputTokens ?? 0);
+    if (usedByEveryone >= this.globalDailyLimit) {
+      this.logger.warn(`Global AI budget reached (${usedByEveryone} tokens today).`);
+      throw new HttpException(
+        'The AI assistant has reached its daily capacity. Please try again tomorrow.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
     const row = await this.prisma.aiUsage.findUnique({
       where: { userId_day: { userId, day: this.today() } },
     });

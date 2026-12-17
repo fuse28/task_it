@@ -2,12 +2,15 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  OnModuleDestroy,
+  OnModuleInit,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { AIMessage, BaseMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
-import { Command, MemorySaver } from '@langchain/langgraph';
+import { Command } from '@langchain/langgraph';
+import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../project/project-access.service';
 import { TaskService } from '../project/task/task.service';
@@ -35,16 +38,16 @@ export type ChatResult =
 const THREAD_TTL_MS = 6 * 60 * 60 * 1000;
 
 @Injectable()
-export class AssistantService {
+export class AssistantService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AssistantService.name);
 
   /**
    * LEARNING NOTE - the checkpointer stores each thread's graph state.
-   * MemorySaver keeps it in this server's RAM: simple, but lost on restart and not shared
-   * between servers. Production would use the Postgres checkpointer (same idea, durable).
+   * PostgresSaver keeps it in the database (its own tables, created by setup()), so a
+   * conversation survives restarts and works across several server instances. That matters
+   * for the approval step: "approve" may be handled by a different instance than "chat".
    */
-  private readonly checkpointer = new MemorySaver();
-  private readonly threads = new Map<string, Thread>();
+  private checkpointer!: PostgresSaver;
 
   constructor(
     private prisma: PrismaService,
@@ -56,18 +59,41 @@ export class AssistantService {
     private usage: UsageService,
   ) {}
 
+  async onModuleInit() {
+    this.checkpointer = PostgresSaver.fromConnString(process.env.DATABASE_URL!);
+    await this.checkpointer.setup(); // creates the checkpoint tables on first run
+  }
+
+  async onModuleDestroy() {
+    await this.checkpointer?.end();
+  }
+
   /** Threads are bound to the user and project that created them; nobody else can touch them. */
-  private getThread(threadId: string, userId: number, projectId: number): Thread {
-    const now = Date.now();
-    for (const [id, t] of this.threads) {
-      if (now - t.touchedAt > THREAD_TTL_MS) this.threads.delete(id);
-    }
-    const thread = this.threads.get(threadId);
-    if (!thread || thread.userId !== userId || thread.projectId !== projectId) {
+  private async getThread(threadId: string, userId: number, projectId: number): Promise<Thread> {
+    // Expired conversations are removed lazily (cheap indexed delete).
+    await this.prisma.aiThread
+      .deleteMany({ where: { touchedAt: { lt: new Date(Date.now() - THREAD_TTL_MS) } } })
+      .catch(() => undefined);
+    const row = await this.prisma.aiThread.findUnique({ where: { id: threadId } });
+    if (!row || row.userId !== userId || row.projectId !== projectId) {
       throw new NotFoundException('This conversation has expired. Start a new one.');
     }
-    thread.touchedAt = now;
-    return thread;
+    return {
+      userId: row.userId,
+      projectId: row.projectId,
+      touchedAt: Date.now(),
+      pending: new Set(row.pending),
+    };
+  }
+
+  private async saveThread(id: string, thread: Thread) {
+    const data = {
+      userId: thread.userId,
+      projectId: thread.projectId,
+      pending: [...thread.pending],
+      touchedAt: new Date(),
+    };
+    await this.prisma.aiThread.upsert({ where: { id }, create: { id, ...data }, update: data });
   }
 
   private graphFor(projectId: number, userId: number) {
@@ -121,18 +147,18 @@ Sample task titles: ${titles || '-'}`;
    */
   async chat(projectId: number, userId: number, message: string, threadId?: string) {
     await this.projectAccess.assertProjectMember(userId, projectId);
-    this.limiter.consume(userId);
+    await this.limiter.consume(userId);
     await this.usage.assertWithinBudget(userId);
 
     let id = threadId;
     let thread: Thread;
     try {
       if (!id) throw new Error('new');
-      thread = this.getThread(id, userId, projectId);
+      thread = await this.getThread(id, userId, projectId);
     } catch {
       id = randomUUID();
       thread = { userId, projectId, touchedAt: Date.now(), pending: new Set() };
-      this.threads.set(id, thread);
+      await this.saveThread(id, thread);
     }
     if (thread.pending.size > 0) {
       // The model is waiting for tool results; a new user message would corrupt the thread.
@@ -146,7 +172,9 @@ Sample task titles: ${titles || '-'}`;
         { messages: [new HumanMessage(message)] },
         { configurable: { thread_id: id }, recursionLimit: 20, callbacks: [tracker] },
       );
-      return this.toResult(id!, result, thread);
+      const out = this.toResult(id!, result, thread);
+      await this.saveThread(id!, thread);
+      return out;
     } catch (error) {
       this.logger.error(`chat failed: ${(error as Error).message}`);
       throw toAiException(error);
@@ -158,14 +186,14 @@ Sample task titles: ${titles || '-'}`;
   /** The user's decision on a paused run: which proposals to apply. Everything else is declined. */
   async resume(projectId: number, userId: number, threadId: string, approvedIds: string[]) {
     await this.projectAccess.assertProjectMember(userId, projectId);
-    const thread = this.getThread(threadId, userId, projectId);
+    const thread = await this.getThread(threadId, userId, projectId);
     if (thread.pending.size === 0) {
       throw new ConflictException('There are no pending changes to approve.');
     }
     if (approvedIds.some((id) => !thread.pending.has(id))) {
       throw new BadRequestException('Unknown change id.');
     }
-    this.limiter.consume(userId);
+    await this.limiter.consume(userId);
     await this.usage.assertWithinBudget(userId);
 
     const pendingIds = [...thread.pending];
@@ -188,7 +216,9 @@ Sample task titles: ${titles || '-'}`;
           };
         }
       }
-      return { ...this.toResult(threadId, result, thread), results };
+      const out = this.toResult(threadId, result, thread);
+      await this.saveThread(threadId, thread);
+      return { ...out, results };
     } catch (error) {
       this.logger.error(`resume failed: ${(error as Error).message}`);
       throw toAiException(error);
