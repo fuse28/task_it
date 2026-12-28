@@ -21,8 +21,8 @@
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
-    "@langchain/anthropic": "^1.6.6",
     "@langchain/core": "^1.5.0",
+    "@langchain/google": "^0.2.23",
     "@langchain/langgraph": "^1.7.5",
     "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
     "@nestjs/common": "^11.0.1",

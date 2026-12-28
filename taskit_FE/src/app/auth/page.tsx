@@ -2,7 +2,7 @@
 
 import { useForm } from "react-hook-form";
 import { useEffect, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { getSafeRedirect } from "@/lib/redirect";
@@ -33,6 +33,7 @@ type FormValues = {
 export default function Auth() {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const {
     register,
@@ -68,7 +69,7 @@ export default function Auth() {
   const loginMutation = useMutation({
     mutationFn: (credentials: LoginCredentials) => loginUser(credentials),
     onSuccess: () => {
-      // Redirect to dashboard after successful login
+      queryClient.clear(); // never show data cached for a previous account
       router.push(getSafeRedirect());
     },
     onError: (error: Error) => {
@@ -79,6 +80,7 @@ export default function Auth() {
   const googleMutation = useMutation({
     mutationFn: (idToken: string) => googleLogin(idToken),
     onSuccess: () => {
+      queryClient.clear();
       router.push(getSafeRedirect());
     },
     onError: (error: Error) => {
@@ -284,10 +286,11 @@ export default function Auth() {
             id="password"
             {...register("password", {
               required: "Password is required",
-              minLength: {
-                value: 6,
-                message: "Password must be at least 6 characters",
-              },
+              // Only new passwords have a length rule; older accounts may have shorter ones.
+              minLength:
+                mode === "signup"
+                  ? { value: 8, message: "Password must be at least 8 characters" }
+                  : undefined,
             })}
             placeholder={mode === "signup" ? "Create a password" : "••••••••"}
             autoComplete={mode === "signup" ? "new-password" : "current-password"}

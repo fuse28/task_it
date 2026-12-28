@@ -1,13 +1,33 @@
 import {
+  ConflictException,
   Injectable,
   UnauthorizedException,
-  ConflictException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { PrismaService } from '../prisma/prisma.service';
+import { createHash } from 'crypto';
 import * as bcrypt from 'bcryptjs';
-import { CreateUserDto } from '../users/user.dto';
 import { v4 as uuidv4 } from 'uuid';
+import { PrismaService } from '../prisma/prisma.service';
+import { CreateUserDto } from '../users/user.dto';
+
+/**
+ * Short-lived access token; the frontend renews it with the refresh token when it expires.
+ * Short matters: an access token cannot be revoked, so after logout it keeps working until expiry.
+ */
+const ACCESS_TOKEN_TTL = '15m';
+const REFRESH_TOKEN_TTL = '30d';
+
+/**
+ * Refresh tokens are long random JWTs, so a fast SHA-256 is enough to store them safely and lets
+ * us look a session up directly. (bcrypt is wrong here: it only reads the first 72 bytes, and all
+ * JWTs of one user share those, so any of the user's tokens matched any of their sessions.)
+ */
+const hashToken = (token: string) =>
+  createHash('sha256').update(token).digest('hex');
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+const makePublicId = (prefix: string) => `${prefix}-${uuidv4().slice(0, 8)}`;
 
 @Injectable()
 export class AuthService {
@@ -16,65 +36,26 @@ export class AuthService {
     private jwtService: JwtService,
   ) {}
 
-  private makePublicId(prefix: string) {
-    // 6 char suffix to be compact
-    return `${prefix}-${uuidv4().slice(0, 8)}`;
-  }
-
-  async register(createUserDto: CreateUserDto) {
-    const { email, password, name, accountType } = createUserDto;
-
-    // Check if user already exists
-    const provider = 'local';
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email },
-    });
-
-    if (existingUser) {
+  /** Creates the account only. The user signs in afterwards (the signup screen asks them to). */
+  async register(dto: CreateUserDto) {
+    const email = normalizeEmail(dto.email);
+    if (await this.findByEmail(email)) {
       throw new ConflictException('User with this email already exists');
     }
 
-    // Hash password
-    let hashedPassword: string = '';
-    if (provider === 'local') {
-      hashedPassword = await bcrypt.hash(password, 12);
-    }
-    const providerId = `local-${uuidv4()}`;
-
-    const publicId = this.makePublicId('LOC');
-    // Create user
     const user = await this.prisma.user.create({
       data: {
-        publicId,
+        publicId: makePublicId('LOC'),
         email,
-        password: hashedPassword,
-        name,
-        accountType,
-        provider,
-        providerId,
+        password: await bcrypt.hash(dto.password, 12),
+        name: dto.name.trim(),
+        accountType: dto.accountType,
+        provider: 'local',
+        providerId: `local-${uuidv4()}`,
       },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        accountType: true,
-        provider: true,
-        providerId: true,
-      },
+      select: { id: true, email: true, name: true, accountType: true },
     });
-
-    // issue token and generate session
-    const { accessToken, refreshToken } = await this.generateToken(
-      user.id,
-      user.email,
-    );
-    await this.saveRefreshSession(Number(user.id), refreshToken);
-
-    return {
-      user,
-      token: accessToken,
-      refreshToken,
-    };
+    return { user };
   }
 
   async googleLogin(idToken: string) {
@@ -83,216 +64,156 @@ export class AuthService {
     if (!clientId) {
       throw new UnauthorizedException('Google client not configured');
     }
-    const client = new OAuth2Client(clientId);
-    const ticket = await client.verifyIdToken({ idToken, audience: clientId });
+    const ticket = await new OAuth2Client(clientId).verifyIdToken({
+      idToken,
+      audience: clientId,
+    });
     const payload = ticket.getPayload();
-    if (!payload) {
+    if (!payload?.email) {
       throw new UnauthorizedException('Invalid Google token');
     }
-    const email = payload.email;
-    if (!email) {
-      throw new UnauthorizedException('Google account has no email');
+    // An unverified Google email must not be linked to an existing account with that address.
+    if (!payload.email_verified) {
+      throw new UnauthorizedException(
+        'Your Google email address is not verified',
+      );
     }
-    const name = (payload.name || payload.given_name || '').toString();
+    const email = normalizeEmail(payload.email);
     const googleId = payload.sub;
 
-    let user = await this.prisma.user.findFirst({
-      where: {
-        OR: [{ provider: 'google', providerId: googleId }, { email }],
-      },
-    });
+    let user =
+      (await this.prisma.user.findFirst({
+        where: { provider: 'google', providerId: googleId },
+      })) ?? (await this.findByEmail(email));
     if (!user) {
-      const publicId = this.makePublicId('GGL');
       user = await this.prisma.user.create({
         data: {
-          publicId,
+          publicId: makePublicId('GGL'),
           email,
-          name,
+          name: payload.name || payload.given_name || '',
           accountType: 'personal',
           provider: 'google',
           providerId: googleId,
           password: '',
         },
       });
-    } else {
-      // if user existed but provider fields not set, update them
-      if (user.provider !== 'google' || user.providerId !== googleId) {
-        user = await this.prisma.user.update({
-          where: { id: user.id },
-          data: { provider: 'google', providerId: googleId },
-        });
-      }
+    } else if (user.provider !== 'google' || user.providerId !== googleId) {
+      user = await this.prisma.user.update({
+        where: { id: user.id },
+        data: { provider: 'google', providerId: googleId },
+      });
     }
-
-    const { accessToken, refreshToken } = await this.generateToken(
-      user.id,
-      user.email,
-    );
-    await this.saveRefreshSession(Number(user.id), refreshToken);
-
-    return { user, accessToken, refreshToken };
-  }
-
-  async login(email: string, password: string) {
-    // Find user
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-    });
-
-    if (!user || !user.password) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    // Verify password
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    // Generate JWT token
-    const { accessToken, refreshToken } = await this.generateToken(
-      user.id,
-      user.email,
-    );
-    await this.saveRefreshSession(Number(user.id), refreshToken);
 
     return {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        type: user.accountType,
-      },
-      accessToken,
-      refreshToken,
+      user: this.publicUser(user),
+      ...(await this.startSession(user.id, user.email)),
     };
   }
 
-  async validateUser(email: string, password: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-    });
-
-    if (!user || !user.password) return null;
-
-    if (user && (await bcrypt.compare(password, user.password))) {
-      const { password, ...result } = user;
-      return result;
+  async login(rawEmail: string, password: string) {
+    const user = await this.findByEmail(normalizeEmail(rawEmail));
+    // Google-only accounts have no password, so they fail here like a wrong password.
+    if (!user?.password || !(await bcrypt.compare(password, user.password))) {
+      throw new UnauthorizedException('Invalid credentials');
     }
-    return null;
+    return {
+      user: this.publicUser(user),
+      ...(await this.startSession(user.id, user.email)),
+    };
   }
 
-  async generateToken(userId: string | number, email: string) {
-    const sub = typeof userId === 'number' ? String(userId) : userId;
-
-    const accessToken = this.jwtService.sign(
-      { sub, email },
-      { expiresIn: '10d' },
-    );
-    const refreshToken = this.jwtService.sign(
-      { sub, email, type: 'refresh' },
-      { expiresIn: '30d' },
-    );
-    return { accessToken, refreshToken };
-  }
-
-  async saveRefreshSession(userId: number, refreshToken: string) {
-    const refreshHash = await bcrypt.hash(refreshToken, 12);
-    const session = await this.prisma.session.create({
-      data: {
-        userId,
-        refreshHash,
-      },
-    });
-    return session;
-  }
-
-  async refresh(providedRefreshToken: string) {
-    let payload: any;
-
-    try {
-      payload = this.jwtService.verify(providedRefreshToken);
-
-      if (payload?.type !== 'refresh') {
-        throw new UnauthorizedException('Invalid Token Type');
-      }
-    } catch (error) {
+  /** Swaps a valid refresh token for a new pair. The old refresh token stops working. */
+  async refresh(refreshToken: string) {
+    const session = await this.findSession(refreshToken);
+    if (!session) {
       throw new UnauthorizedException('Invalid Refresh Token');
     }
-
-    const userId = Number(payload.sub);
-    const email = payload.email as string;
-
-    const sessions = await this.prisma.session.findMany({
-      where: { userId, revokedAt: null },
-      select: { id: true, refreshHash: true },
-    });
-
-    let matchedSession: { id: number; refreshHash: string } | null = null;
-
-    for (const s of sessions) {
-      const ok = await bcrypt.compare(providedRefreshToken, s.refreshHash);
-      if (ok) {
-        matchedSession = s;
-        break;
-      }
-    }
-    if (!matchedSession) {
-      throw new UnauthorizedException('Refresh Token not recognized');
-    }
-
-    const { accessToken, refreshToken: newRt } = await this.generateToken(
-      userId,
-      email,
-    );
-
-    const newHash = await bcrypt.hash(newRt, 12);
-
+    const tokens = this.signTokens(session.userId, session.email);
     await this.prisma.session.update({
-      where: { id: matchedSession.id },
-      data: { refreshHash: newHash },
+      where: { id: session.id },
+      data: { refreshHash: hashToken(tokens.refreshToken) },
     });
-    return { accessToken, refreshToken: newRt };
+    return tokens;
   }
 
-  // Logout
+  /** Always succeeds, so a stale or unknown token never blocks signing out. */
+  async logout(refreshToken: string) {
+    const session = await this.findSession(refreshToken);
+    if (session) {
+      await this.prisma.session.update({
+        where: { id: session.id },
+        data: { revokedAt: new Date() },
+      });
+    }
+    return { success: true };
+  }
 
-  async logout(providedRefreshToken: string) {
-    let payload: any;
+  /**
+   * Emails are stored lower-case. Older accounts may have been saved with capitals, so the lookup
+   * ignores case.
+   */
+  private findByEmail(email: string) {
+    return this.prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
+    });
+  }
+
+  private publicUser(user: {
+    id: number;
+    email: string;
+    name: string | null;
+    accountType: string;
+  }) {
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      accountType: user.accountType,
+    };
+  }
+
+  private signTokens(userId: number, email: string) {
+    const sub = String(userId);
+    return {
+      accessToken: this.jwtService.sign(
+        { sub, email },
+        { expiresIn: ACCESS_TOKEN_TTL },
+      ),
+      refreshToken: this.jwtService.sign(
+        // jti makes every refresh token unique, even two issued in the same second.
+        { sub, email, type: 'refresh', jti: uuidv4() },
+        { expiresIn: REFRESH_TOKEN_TTL },
+      ),
+    };
+  }
+
+  private async startSession(userId: number, email: string) {
+    const tokens = this.signTokens(userId, email);
+    await this.prisma.session.create({
+      data: { userId, refreshHash: hashToken(tokens.refreshToken) },
+    });
+    return tokens;
+  }
+
+  /** The live session a refresh token belongs to, or null if the token is invalid, expired or revoked. */
+  private async findSession(refreshToken: string) {
+    let payload: { sub?: string; email?: string; type?: string };
     try {
-      payload = this.jwtService.verify(providedRefreshToken);
-      if (payload?.type !== 'refresh') {
-        return { success: true };
-      }
+      payload = this.jwtService.verify(refreshToken);
     } catch {
-      return { success: true };
+      return null;
     }
+    if (payload.type !== 'refresh' || !payload.sub || !payload.email)
+      return null;
 
-    const userId = Number(payload.sub);
-
-    const sessions = await this.prisma.session.findMany({
-      where: { userId, revokedAt: null },
-      select: { id: true, refreshHash: true },
+    const session = await this.prisma.session.findFirst({
+      where: {
+        userId: Number(payload.sub),
+        refreshHash: hashToken(refreshToken),
+        revokedAt: null,
+      },
+      select: { id: true, userId: true },
     });
-
-    let matchedSession: { id: number; refreshHash: string } | null = null;
-    for (const s of sessions) {
-      const ok = await bcrypt.compare(providedRefreshToken, s.refreshHash);
-      if (ok) {
-        matchedSession = s;
-        break;
-      }
-    }
-
-    if (!matchedSession) {
-      return { success: true };
-    }
-
-    await this.prisma.session.update({
-      where: { id: matchedSession.id },
-      data: { revokedAt: new Date() },
-    });
-
-    return { success: true, message: 'Logout Successfully' };
+    return session ? { ...session, email: payload.email } : null;
   }
 }

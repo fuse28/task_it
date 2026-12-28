@@ -77,7 +77,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const message =
         typeof body === 'string'
           ? body
-          : ((body as { message?: string | string[] }).message ?? exception.message);
+          : ((body as { message?: string | string[] }).message ??
+            exception.message);
       const error =
         typeof body === 'object' && (body as { error?: string }).error
           ? (body as { error: string }).error
@@ -90,24 +91,41 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return this.fromPrisma(exception);
     }
     if (exception instanceof Prisma.PrismaClientValidationError) {
-      return { status: 400, error: STATUS_TEXT[400], message: 'The data sent is not valid.' };
+      return {
+        status: 400,
+        error: STATUS_TEXT[400],
+        message: 'The data sent is not valid.',
+      };
     }
 
     // 3) Errors raised by Express itself (bad JSON, body too large, ...) carry a status.
-    const maybe = exception as { status?: number; statusCode?: number; type?: string };
+    const maybe = exception as {
+      status?: number;
+      statusCode?: number;
+      type?: string;
+    };
     const status = maybe?.status ?? maybe?.statusCode;
     if (maybe?.type === 'entity.too.large' || status === 413) {
       return {
         status: 413,
         error: STATUS_TEXT[413],
-        message: 'That is too much data to save at once. Try something smaller.',
+        message:
+          'That is too much data to save at once. Try something smaller.',
       };
     }
     if (maybe?.type === 'entity.parse.failed') {
-      return { status: 400, error: STATUS_TEXT[400], message: 'The request body is not valid JSON.' };
+      return {
+        status: 400,
+        error: STATUS_TEXT[400],
+        message: 'The request body is not valid JSON.',
+      };
     }
     if (typeof status === 'number' && status >= 400 && status < 500) {
-      return { status, error: STATUS_TEXT[status] ?? 'Error', message: 'The request could not be processed.' };
+      return {
+        status,
+        error: STATUS_TEXT[status] ?? 'Error',
+        message: 'The request could not be processed.',
+      };
     }
 
     // 4) Anything else is a bug or an outage: generic message, details only in the log.
@@ -121,29 +139,43 @@ export class AllExceptionsFilter implements ExceptionFilter {
         const target = (e.meta?.target as string[] | string | undefined) ?? [];
         const fields = (Array.isArray(target) ? target : [target])
           .filter((f) => typeof f === 'string')
-          .map((f) => f.replace(/^.*_(?=[a-z]+_key$)/i, '').replace(/_key$/, ''))
+          .map((f) =>
+            f.replace(/^.*_(?=[a-z]+_key$)/i, '').replace(/_key$/, ''),
+          )
           .join(', ');
         return {
           status: 409,
           error: STATUS_TEXT[409],
-          message: fields ? `That ${fields} is already in use.` : 'That already exists.',
+          message: fields
+            ? `That ${fields} is already in use.`
+            : 'That already exists.',
         };
       }
       case 'P2025': // record to update/delete not found
-        return { status: 404, error: STATUS_TEXT[404], message: 'That item no longer exists.' };
+        return {
+          status: 404,
+          error: STATUS_TEXT[404],
+          message: 'That item no longer exists.',
+        };
       case 'P2003': // foreign key violation
         return {
           status: 409,
           error: STATUS_TEXT[409],
-          message: 'That action conflicts with related data. Refresh and try again.',
+          message:
+            'That action conflicts with related data. Refresh and try again.',
         };
       case 'P2000': // value too long for the column
-        return { status: 400, error: STATUS_TEXT[400], message: 'One of the values is too long.' };
+        return {
+          status: 400,
+          error: STATUS_TEXT[400],
+          message: 'One of the values is too long.',
+        };
       case 'P2034': // transaction write conflict / deadlock
         return {
           status: 409,
           error: STATUS_TEXT[409],
-          message: 'Someone else changed this at the same time. Please try again.',
+          message:
+            'Someone else changed this at the same time. Please try again.',
         };
       default:
         // Unknown database error: log it (status 500 path does), show nothing internal.

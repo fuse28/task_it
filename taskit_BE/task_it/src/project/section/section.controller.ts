@@ -1,17 +1,23 @@
 import {
-  Controller,
-  Get,
-  Post,
   Body,
-  Param,
-  Put,
+  Controller,
   Delete,
-  Request,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { SectionService } from './section.service';
-import { MovePositionDto, UpdateTitleDto } from './section.dto';
+import {
+  CreateTitleDto,
+  MovePositionDto,
+  UpdateTitleDto,
+} from '../../common/dto';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
+import { CurrentUser } from '../../common/current-user.decorator';
+import type { AuthUser } from '../../common/current-user.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('sections')
@@ -19,35 +25,42 @@ export class SectionController {
   constructor(private sectionService: SectionService) {}
 
   @Get('project/:projectId')
-  findAll(@Param('projectId') projectId: string, @Request() req) {
-    return this.sectionService.findAll(Number(projectId), req.user.id);
+  findAll(
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.sectionService.findAll(projectId, user.id);
   }
 
   @Post('project/:projectId')
   create(
-    @Param('projectId') projectId: string,
-    @Body('title') title: string,
-    @Request() req,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Body() dto: CreateTitleDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.sectionService.create(Number(projectId), title, req.user.id);
+    return this.sectionService.create(projectId, dto.title, user.id);
   }
 
   @Put(':id/move')
   move(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: MovePositionDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.sectionService.move(Number(id), dto.position, req.user.id);
+    return this.sectionService.move(id, dto.position, user.id);
   }
 
   @Put(':id')
-  update(@Param('id') id: string, @Body() data: UpdateTitleDto, @Request() req) {
-    return this.sectionService.update(Number(id), data, req.user.id);
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTitleDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.sectionService.update(id, dto, user.id);
   }
 
   @Delete(':id')
-  delete(@Param('id') id: string, @Request() req) {
-    return this.sectionService.delete(Number(id), req.user.id);
+  delete(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.sectionService.delete(id, user.id);
   }
 }

@@ -1,10 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { userSelect } from '../../common/selects';
 import { ProjectAccessService } from '../project-access.service';
 import { UpdateTaskDto } from './task.dto';
 import { KnowledgeService } from '../../knowledge/knowledge.service';
-
-const userSelect = { id: true, name: true, email: true };
 
 @Injectable()
 export class TaskService {
@@ -62,8 +61,10 @@ export class TaskService {
   }
 
   async update(id: number, data: UpdateTaskDto, userId: number) {
-    await this.projectAccess.assertTaskMember(userId, id);
+    const projectId = await this.projectAccess.assertTaskMember(userId, id);
     const { assigneeIds, dueDate, ...rest } = data;
+    if (assigneeIds)
+      await this.projectAccess.assertAllMembers(projectId, assigneeIds);
 
     const updated = await this.prisma.task.update({
       where: { id },
@@ -73,7 +74,11 @@ export class TaskService {
           ? { dueDate: dueDate === null ? null : new Date(dueDate) }
           : {}),
         ...(assigneeIds
-          ? { assignees: { set: assigneeIds.map((memberId) => ({ id: memberId })) } }
+          ? {
+              assignees: {
+                set: assigneeIds.map((memberId) => ({ id: memberId })),
+              },
+            }
           : {}),
       },
       include: { assignees: { select: userSelect } },
@@ -84,22 +89,18 @@ export class TaskService {
 
   /** Move a task to `stageId` at `position`, re-indexing both affected stages. */
   async move(id: number, stageId: number, position: number, userId: number) {
-    await this.projectAccess.assertTaskMember(userId, id);
-    await this.projectAccess.assertStageMember(userId, stageId);
-
-    const [task, target] = await Promise.all([
-      this.prisma.task.findUniqueOrThrow({
-        where: { id },
-        select: { stageId: true, stage: { select: { section: { select: { projectId: true } } } } },
-      }),
-      this.prisma.stage.findUniqueOrThrow({
-        where: { id: stageId },
-        select: { section: { select: { projectId: true } } },
-      }),
-    ]);
-    if (task.stage.section.projectId !== target.section.projectId) {
+    const fromProject = await this.projectAccess.assertTaskMember(userId, id);
+    const toProject = await this.projectAccess.assertStageMember(
+      userId,
+      stageId,
+    );
+    if (fromProject !== toProject) {
       throw new BadRequestException('Cannot move a task to another project');
     }
+    const task = await this.prisma.task.findUniqueOrThrow({
+      where: { id },
+      select: { stageId: true },
+    });
 
     const moved = await this.prisma.$transaction(async (tx) => {
       const targetTasks = await tx.task.findMany({

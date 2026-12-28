@@ -1,40 +1,26 @@
-import { IsEmail, IsNotEmpty, IsString, IsOptional, isNotEmpty } from 'class-validator';
+import {
+  IsEmail,
+  IsIn,
+  IsNotEmpty,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
 export class CreateUserDto {
   @IsNotEmpty()
   @IsString()
+  @MaxLength(100)
   name: string;
 
   @IsEmail()
   email: string;
 
-  @IsNotEmpty()
   @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @MaxLength(72, { message: 'Password must be at most 72 characters' }) // bcrypt ignores bytes past 72
   password: string;
 
-  @IsOptional()
-  @IsString()
-  provider?: string;
-
-  @IsOptional()
-  @IsString()
-  providerId?: string;
-
-
-  @IsNotEmpty()
-  @IsString()
+  @IsIn(['personal', 'organization'])
   accountType: string;
-}
-
-export class UpdateUserDto {
-  @IsOptional()
-  @IsString()
-  name?: string;
-
-  @IsOptional()
-  @IsEmail()
-  email?: string;
-  @IsOptional()
-  @IsString()
-  accountType?: string;
 }

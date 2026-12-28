@@ -6,9 +6,10 @@ import {
   Param,
   Post,
   Put,
-  Request,
   UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '../common/current-user.decorator';
+import type { AuthUser } from '../common/current-user.decorator';
 
 import { ProjectService } from './project.service';
 import { CreateProjectDto, UpdateProjectDto } from './project.dto';
@@ -22,29 +23,32 @@ export class ProjectController {
   @Post('create')
   async createProject(
     @Body() createProjectDto: CreateProjectDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.projectService.createProject(createProjectDto, req.user.id);
+    return this.projectService.createProject(createProjectDto, user.id);
   }
 
   @Get()
-  async getAllProjects(@Request() req) {
-    return this.projectService.getAllProjects(req.user.id);
+  async getAllProjects(@CurrentUser() user: AuthUser) {
+    return this.projectService.getAllProjects(user.id);
   }
   @Delete(':id')
-  async deleteProject(@Param('id') id: string, @Request() req) {
-    return this.projectService.deleteProject(Number(id), req.user.id);
+  async deleteProject(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.projectService.deleteProject(Number(id), user.id);
   }
   @Put(':id')
   async updateProject(
     @Param('id') id: string,
     @Body() dto: UpdateProjectDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.projectService.updateProject(Number(id), dto, req.user.id);
+    return this.projectService.updateProject(Number(id), dto, user.id);
   }
   @Get(':slug')
-  async getProjectBySlug(@Param('slug') slug: string, @Request() req) {
-    return this.projectService.findByName(slug, req.user.id);
+  async getProjectBySlug(
+    @Param('slug') slug: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.projectService.findBySlug(slug, user.id);
   }
 }

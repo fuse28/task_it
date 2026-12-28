@@ -1,6 +1,8 @@
 import { tool, type StructuredToolInterface } from '@langchain/core/tools';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
+import { userSelect } from '../common/selects';
+import { isDoneStage } from '../common/stage';
 import { TASK_PRIORITIES } from '../project/task/task.dto';
 import { Action } from './actions';
 
@@ -37,7 +39,7 @@ export async function loadSnapshot(
           include: {
             tasks: {
               orderBy: { position: 'asc' },
-              include: { assignees: { select: { id: true, name: true, email: true } } },
+              include: { assignees: { select: userSelect } },
             },
           },
         },
@@ -45,17 +47,22 @@ export async function loadSnapshot(
     }),
     prisma.project.findUniqueOrThrow({
       where: { id: projectId },
-      select: { team: { select: { id: true, name: true, email: true } } },
+      select: { team: { select: userSelect } },
     }),
   ]);
 
-  const snapshot: ProjectSnapshot = { stages: new Map(), tasks: [], members: project.team };
+  const snapshot: ProjectSnapshot = {
+    stages: new Map(),
+    tasks: [],
+    members: project.team,
+  };
   for (const section of sections) {
-    const lastPosition = Math.max(...section.stages.map((s) => s.position), 0);
     for (const stage of section.stages) {
-      snapshot.stages.set(stage.id, { title: stage.title, sectionTitle: section.title });
-      // "Done" = last stage of a section that has 2+ stages (same rule as the dashboard).
-      const done = section.stages.length > 1 && stage.position === lastPosition;
+      snapshot.stages.set(stage.id, {
+        title: stage.title,
+        sectionTitle: section.title,
+      });
+      const done = isDoneStage(stage.position, section.stages);
       for (const task of stage.tasks) {
         snapshot.tasks.push({
           id: task.id,
@@ -96,7 +103,7 @@ function taskLine(t: ProjectSnapshot['tasks'][number]) {
 /**
  * LEARNING NOTE - what is a tool?
  * A tool is: a name, a description, a Zod schema for its arguments, and a function.
- * LangChain sends the name/description/schema to Claude. Claude never runs the function; it
+ * LangChain sends the name/description/schema to the model. The model never runs the function; it
  * replies "please call get_board with {...}". OUR code runs it and sends the result back.
  * The DESCRIPTION is the most important part: it is how the model decides when to use the tool.
  *
@@ -106,13 +113,19 @@ function taskLine(t: ProjectSnapshot['tasks'][number]) {
  */
 
 /** READ tools: query the project. Safe to run any time, any number of times. */
-export function buildReadTools(snapshot: ProjectSnapshot): StructuredToolInterface[] {
+export function buildReadTools(
+  snapshot: ProjectSnapshot,
+): StructuredToolInterface[] {
   const getBoard = tool(
     async () => {
       const lines: string[] = [];
       for (const [stageId, stage] of snapshot.stages) {
-        const count = snapshot.tasks.filter((t) => t.stageId === stageId).length;
-        lines.push(`stageId ${stageId}: ${stage.sectionTitle} / ${stage.title} (${count} tasks)`);
+        const count = snapshot.tasks.filter(
+          (t) => t.stageId === stageId,
+        ).length;
+        lines.push(
+          `stageId ${stageId}: ${stage.sectionTitle} / ${stage.title} (${count} tasks)`,
+        );
       }
       const shown = snapshot.tasks.slice(0, 120);
       return [
@@ -120,7 +133,9 @@ export function buildReadTools(snapshot: ProjectSnapshot): StructuredToolInterfa
         ...lines,
         'TASKS:',
         ...shown.map(taskLine),
-        snapshot.tasks.length > shown.length ? '(task list truncated; use search_tasks)' : '',
+        snapshot.tasks.length > shown.length
+          ? '(task list truncated; use search_tasks)'
+          : '',
       ].join('\n');
     },
     {
@@ -138,26 +153,42 @@ export function buildReadTools(snapshot: ProjectSnapshot): StructuredToolInterfa
         if (!includeDone && t.done) return false;
         if (
           text &&
-          !`${t.title} ${t.description ?? ''}`.toLowerCase().includes(text.toLowerCase())
+          !`${t.title} ${t.description ?? ''}`
+            .toLowerCase()
+            .includes(text.toLowerCase())
         )
           return false;
         if (overdue && !(t.dueDate && day(t.dueDate)! < today)) return false;
-        if (assigneeId && !t.assignees.some((a) => a.id === assigneeId)) return false;
+        if (assigneeId && !t.assignees.some((a) => a.id === assigneeId))
+          return false;
         if (priority && t.priority !== priority) return false;
         if (stageId && t.stageId !== stageId) return false;
         return true;
       });
       if (found.length === 0) return 'No matching tasks.';
-      return [`${found.length} matching task(s):`, ...found.slice(0, 40).map(taskLine)].join('\n');
+      return [
+        `${found.length} matching task(s):`,
+        ...found.slice(0, 40).map(taskLine),
+      ].join('\n');
     },
     {
       name: 'search_tasks',
       description:
         'Find tasks by filters. Use it for questions like "what is overdue?" or "what is assigned to X?". Tasks in a "done" stage are excluded unless includeDone is true. All filters are optional and combined with AND.',
       schema: z.object({
-        text: z.string().optional().describe('Case-insensitive text to find in title/description.'),
-        overdue: z.boolean().optional().describe('Only tasks whose due date is before today.'),
-        assigneeId: z.number().int().optional().describe('User id from list_members.'),
+        text: z
+          .string()
+          .optional()
+          .describe('Case-insensitive text to find in title/description.'),
+        overdue: z
+          .boolean()
+          .optional()
+          .describe('Only tasks whose due date is before today.'),
+        assigneeId: z
+          .number()
+          .int()
+          .optional()
+          .describe('User id from list_members.'),
         priority: z.enum(TASK_PRIORITIES).optional(),
         stageId: z.number().int().optional(),
         includeDone: z.boolean().optional(),
@@ -178,7 +209,11 @@ export function buildReadTools(snapshot: ProjectSnapshot): StructuredToolInterfa
     },
   );
 
-  return [getBoard, searchTasks, listMembers] as unknown as StructuredToolInterface[];
+  return [
+    getBoard,
+    searchTasks,
+    listMembers,
+  ] as unknown as StructuredToolInterface[];
 }
 
 /**
@@ -193,7 +228,8 @@ export function buildWriteTools(): StructuredToolInterface[] {
   return [
     tool(writeStub, {
       name: 'create_task',
-      description: 'Create a new task in a stage. The user is asked to approve before it happens.',
+      description:
+        'Create a new task in a stage. The user is asked to approve before it happens.',
       schema: z.object({
         stageId: z.number().int(),
         title: z.string(),
@@ -211,7 +247,11 @@ export function buildWriteTools(): StructuredToolInterface[] {
         title: z.string().optional(),
         description: z.string().optional(),
         priority: z.enum(TASK_PRIORITIES).optional(),
-        dueDate: z.string().nullable().optional().describe('YYYY-MM-DD, or null to clear'),
+        dueDate: z
+          .string()
+          .nullable()
+          .optional()
+          .describe('YYYY-MM-DD, or null to clear'),
         labels: z.array(z.string()).optional(),
         assigneeIds: z.array(z.number().int()).optional(),
       }),
@@ -224,7 +264,8 @@ export function buildWriteTools(): StructuredToolInterface[] {
     }),
     tool(writeStub, {
       name: 'add_comment',
-      description: 'Add a comment to a task. The user is asked to approve first.',
+      description:
+        'Add a comment to a task. The user is asked to approve first.',
       schema: z.object({ taskId: z.number().int(), content: z.string() }),
     }),
   ] as unknown as StructuredToolInterface[];
@@ -242,7 +283,10 @@ export const WRITE_TOOL_NAMES = new Set([
  * Throws an Error whose message is written for the MODEL, so it can correct itself
  * (e.g. "stageId 99 does not exist. Valid stages: ...").
  */
-export function describeAction(snapshot: ProjectSnapshot, action: Action): string {
+export function describeAction(
+  snapshot: ProjectSnapshot,
+  action: Action,
+): string {
   const stageError = (stageId: number) =>
     new Error(
       `stageId ${stageId} does not exist. Valid stages: ${[...snapshot.stages]
@@ -251,7 +295,8 @@ export function describeAction(snapshot: ProjectSnapshot, action: Action): strin
     );
   const task = (taskId: number) => {
     const found = snapshot.tasks.find((t) => t.id === taskId);
-    if (!found) throw new Error(`taskId ${taskId} does not exist in this project.`);
+    if (!found)
+      throw new Error(`taskId ${taskId} does not exist in this project.`);
     return found;
   };
 
@@ -265,9 +310,11 @@ export function describeAction(snapshot: ProjectSnapshot, action: Action): strin
       const t = task(action.taskId);
       const memberIds = new Set(snapshot.members.map((m) => m.id));
       if (action.assigneeIds?.some((id) => !memberIds.has(id))) {
-        throw new Error('assigneeIds must be project member ids from list_members.');
+        throw new Error(
+          'assigneeIds must be project member ids from list_members.',
+        );
       }
-      const { type: _type, taskId: _id, ...changes } = action;
+      const { type: _type, taskId: _taskId, ...changes } = action; // eslint-disable-line @typescript-eslint/no-unused-vars
       const parts = Object.entries(changes)
         .filter(([, v]) => v !== undefined)
         .map(([k, v]) => `${k}=${JSON.stringify(v)}`);
@@ -278,7 +325,8 @@ export function describeAction(snapshot: ProjectSnapshot, action: Action): strin
       const t = task(action.taskId);
       const stage = snapshot.stages.get(action.stageId);
       if (!stage) throw stageError(action.stageId);
-      if (t.stageId === action.stageId) throw new Error(`"${t.title}" is already in that stage.`);
+      if (t.stageId === action.stageId)
+        throw new Error(`"${t.title}" is already in that stage.`);
       return `Move "${t.title}" from ${t.stageTitle} to ${stage.sectionTitle} / ${stage.title}`;
     }
     case 'add_comment':
@@ -295,9 +343,13 @@ export function describeAction(snapshot: ProjectSnapshot, action: Action): strin
  */
 export type KnowledgeSearch = (
   query: string,
-) => Promise<{ taskId: number; sourceType: string; content: string; score: number }[]>;
+) => Promise<
+  { taskId: number; sourceType: string; content: string; score: number }[]
+>;
 
-export function buildKnowledgeTool(search: KnowledgeSearch): StructuredToolInterface {
+export function buildKnowledgeTool(
+  search: KnowledgeSearch,
+): StructuredToolInterface {
   return tool(
     async ({ query }) => {
       const hits = await search(query);

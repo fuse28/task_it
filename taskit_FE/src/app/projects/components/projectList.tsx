@@ -15,7 +15,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useRouter } from "next/navigation";
-import { slugify } from "@/lib/utils";
+import { projectPath } from "@/lib/utils";
 import { gradientFor, initialsOf } from "@/lib/visual";
 
 interface Member {
@@ -40,10 +40,7 @@ function ProjectList({ projectListData }: { projectListData: Project[] }) {
     await deleteProject(projectId);
     refetch();
   };
-  const handleNavigate = (name: string) => {
-    const slug = slugify(name);
-    router.push(`/projects/${slug}/tasks`);
-  };
+  const handleNavigate = (project: { id: number; name: string }) => router.push(projectPath(project));
 
   return (
     <>
@@ -98,7 +95,7 @@ function ProjectList({ projectListData }: { projectListData: Project[] }) {
               {/* The title button stretches over the whole card (after:inset-0), so the card is one big click target. */}
               <button
                 type="button"
-                onClick={() => handleNavigate(project.name)}
+                onClick={() => handleNavigate(project)}
                 className="flex w-full items-center justify-between gap-2 text-left text-lg font-semibold tracking-tight text-foreground outline-none after:absolute after:inset-0 after:z-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:rounded-2xl"
               >
                 <span className="truncate">{project.name}</span>

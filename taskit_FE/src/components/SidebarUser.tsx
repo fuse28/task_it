@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { LogOutIcon } from "lucide-react";
-import API from "@/lib/interceptor";
+import { useQueryClient } from "@tanstack/react-query";
+import { signOut } from "@/lib/session";
 import { gradientFor, initialsOf } from "@/lib/visual";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -12,19 +13,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 /** Signed-in user card + theme and sign-out controls. Shared by both sidebars. */
 export function SidebarUser() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { data: user, isLoading } = useCurrentUser();
 
   async function handleLogout() {
-    const refreshToken = localStorage.getItem("refreshToken");
-    try {
-      if (refreshToken) await API.post("/auth/logout", { refreshToken });
-    } catch {
-      // proceed with local logout even if the server call fails
-    } finally {
-      localStorage.removeItem("accessToken");
-      localStorage.removeItem("refreshToken");
-      router.replace("/auth");
-    }
+    await signOut(queryClient);
+    router.replace("/auth");
   }
 
   const label = user?.name || user?.email;

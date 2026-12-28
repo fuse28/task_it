@@ -1,6 +1,5 @@
 import axios, { type InternalAxiosRequestConfig } from "axios";
-
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+import { API_URL as BASE_URL, clearSession, getAccessToken, getRefreshToken, saveSession } from "./session";
 
 export const API = axios.create({
   baseURL: BASE_URL,
@@ -11,7 +10,7 @@ export const API = axios.create({
 // Attach the access token to every request.
 API.interceptors.request.use((config) => {
   if (typeof window !== "undefined") {
-    const token = localStorage.getItem("accessToken");
+    const token = getAccessToken();
     if (token) config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
@@ -27,12 +26,11 @@ let refreshInFlight: Promise<string> | null = null;
 function refreshAccessToken(): Promise<string> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
-      const refreshToken = localStorage.getItem("refreshToken");
+      const refreshToken = getRefreshToken();
       if (!refreshToken) throw new Error("No refresh token");
       // Plain axios on purpose: this call must not go through the interceptor below.
       const { data } = await axios.post(`${BASE_URL}/auth/refresh`, { refreshToken }, { timeout: 15_000 });
-      localStorage.setItem("accessToken", data.accessToken);
-      localStorage.setItem("refreshToken", data.refreshToken);
+      saveSession(data);
       return data.accessToken as string;
     })().finally(() => {
       refreshInFlight = null;
@@ -43,8 +41,7 @@ function refreshAccessToken(): Promise<string> {
 
 /** Session is gone: clear it and send the user to sign in, remembering where they were. */
 function endSession() {
-  localStorage.removeItem("accessToken");
-  localStorage.removeItem("refreshToken");
+  clearSession();
   if (!window.location.pathname.startsWith("/auth")) {
     const here = window.location.pathname + window.location.search;
     window.location.assign(`/auth?redirect=${encodeURIComponent(here)}`);

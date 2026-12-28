@@ -8,7 +8,6 @@ export class CreateProjectDto {
   @IsString()
   @IsOptional()
   description?: string;
-
 }
 
 export class UpdateProjectDto {

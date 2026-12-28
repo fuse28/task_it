@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { InlineEditableText } from "@/components/InlineEditableText";
 import { useUpdateProject } from "@/app/projects/hooks/project";
-import { slugify } from "@/lib/utils";
+import { projectPath } from "@/lib/utils";
 import { AssistantSheet } from "../../ai/components/AssistantSheet";
 import { AiPlanDialog } from "../../ai/components/AiPlanDialog";
 import { MembersDialog } from "../../members/components/MembersDialog";
@@ -25,7 +25,7 @@ export function ProjectHeader({ projectId, name, description, team }: ProjectHea
     updateProject.mutate(
       { projectId, data: { name: next } },
       {
-        onSuccess: () => router.replace(`/projects/${slugify(next)}/tasks`),
+        onSuccess: () => router.replace(projectPath({ id: projectId, name: next })),
         onError: (error) => notifyError(error, "Failed to rename project"),
       }
     );

@@ -10,7 +10,7 @@ Target setup: **frontend on Vercel**, **backend in Docker** (Render / Railway / 
 |---|---|---|
 | `DATABASE_URL` | yes | Use the **direct (non-pooled)** connection string. The assistant's checkpointer holds its own connection and does not work well through a transaction pooler. Add `?sslmode=require` if the host needs SSL. |
 | `JWT_SECRET` | yes | Long random value (`openssl rand -base64 48`). Never reuse the development one. |
-| `ANTHROPIC_API_KEY` | yes | Create a **new key just for production** with its own spend limit in the Anthropic console. |
+| `GEMINI_API_KEY` | yes | From https://aistudio.google.com/apikey. Create a separate key for production. Free-tier data may be used by Google and read by people; enable billing before real client data, and it is required to serve users in the EEA, UK or Switzerland. |
 | `CORS_ORIGIN` | yes | Your frontend URL(s), comma-separated, e.g. `https://taskit.vercel.app`. If unset, every origin is allowed. |
 | `APP_URL` | yes | Frontend URL; used in invitation email links. |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | for email | Check the host allows outbound SMTP (some free tiers block it). Gmail app passwords are fine for a demo; use SES, Resend or Postmark for real sending. |
@@ -18,7 +18,7 @@ Target setup: **frontend on Vercel**, **backend in Docker** (Render / Railway / 
 | `AI_DAILY_TOKEN_LIMIT` | optional | Per-user daily tokens (default 200000). |
 | `AI_GLOBAL_DAILY_TOKEN_LIMIT` | recommended | Ceiling for all users together per day (default 2000000). |
 | `AI_ENABLED` | optional | `false` turns every AI feature off (restart needed). |
-| `ANTHROPIC_MODEL`, `ANTHROPIC_GUARD_MODEL` | optional | Default `claude-haiku-5-5`. |
+| `GEMINI_MODEL`, `GEMINI_GUARD_MODEL` | optional | Default `gemini-3.5-flash-lite`. |
 | `PORT` | optional | Defaults to 5000 in the image. Render/Railway set it for you. |
 | `RUN_MIGRATIONS` | optional | `true` (default) runs `prisma migrate deploy` on every start. Set `false` to run it as a separate release step. |
 
@@ -36,7 +36,7 @@ Do not commit `.env`. Set these in the host's dashboard. **Rotate the Gmail app 
 - [ ] Create the Postgres database and copy the **direct** connection string.
 - [ ] Build the image locally once: `docker build -t taskit-api taskit_BE` (the Dockerfile was written but not yet built; do this first and fix anything it reports).
 - [ ] Run it against a scratch database: `docker run --env-file taskit_BE/.env -p 5000:5000 taskit-api`, then open `http://localhost:5000/health`.
-- [ ] Set a **billing alert / spend limit** on every paid account (Anthropic console, host, database).
+- [ ] Set a **billing alert / spend limit** on every paid account (Google AI Studio if billing is on, host, database).
 - [ ] Backend host needs **at least 1 GB RAM** (the local embedding model and ONNX runtime). 512 MB hosts will crash or restart.
 - [ ] Health check path: `/health`.
 

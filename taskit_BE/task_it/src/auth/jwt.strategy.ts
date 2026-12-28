@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { getJwtSecret } from './jwt-secret';
+import type { AuthUser } from '../common/current-user.decorator';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -14,27 +15,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: any) {
-    try {
-      const userId = Number(payload.sub);
-
-      if (isNaN(userId)) {
-        throw new UnauthorizedException('Invalid token payload');
-      }
-
-      const user = await this.prisma.user.findUnique({
-        where: { id: userId },
-        select: { id: true, email: true, name: true, accountType: true },
-      });
-
-      if (!user) {
-        throw new UnauthorizedException('User not found');
-      }
-
-      return user;
-    } catch (error) {
-      console.error('JWT validation failed:', error.message);
+  /** Runs after the signature and expiry are checked. Its return value becomes `request.user`. */
+  async validate(payload: { sub?: string; type?: string }): Promise<AuthUser> {
+    const userId = Number(payload.sub);
+    // A refresh token must never be accepted as an access token.
+    if (!Number.isInteger(userId) || payload.type === 'refresh') {
       throw new UnauthorizedException('Invalid or expired token');
     }
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, name: true, accountType: true },
+    });
+    if (!user) throw new UnauthorizedException('Invalid or expired token');
+    return user;
   }
 }

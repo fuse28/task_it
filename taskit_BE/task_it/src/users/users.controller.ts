@@ -1,4 +1,6 @@
-import { Controller, Get, Request, UseGuards } from '@nestjs/common';
+import { Controller, Get, UseGuards } from '@nestjs/common';
+import { CurrentUser } from '../common/current-user.decorator';
+import type { AuthUser } from '../common/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 /**
@@ -9,7 +11,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 @UseGuards(JwtAuthGuard)
 export class UsersController {
   @Get('profile')
-  getProfile(@Request() req) {
-    return req.user;
+  getProfile(@CurrentUser() user: AuthUser) {
+    return user;
   }
 }

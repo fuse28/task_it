@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { userSelect } from '../../common/selects';
 import { ProjectAccessService } from '../project-access.service';
-import { UpdateTitleDto } from './stage.dto';
+import { UpdateTitleDto } from '../../common/dto';
 
 @Injectable()
 export class StageService {
@@ -18,7 +19,7 @@ export class StageService {
       include: {
         tasks: {
           orderBy: { position: 'asc' },
-          include: { assignees: { select: { id: true, name: true, email: true } } },
+          include: { assignees: { select: userSelect } },
         },
       },
     });

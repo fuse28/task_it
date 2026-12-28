@@ -1,12 +1,4 @@
-import {
-  Controller,
-  Post,
-  Body,
-  HttpCode,
-  HttpStatus,
-  Res,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { IsEmail, IsNotEmpty, IsString } from 'class-validator';
 import { AuthService } from './auth.service';
 import { CreateUserDto } from '../users/user.dto';
@@ -26,58 +18,42 @@ export class GoogleLoginDto {
   idToken: string;
 }
 
+export class RefreshTokenDto {
+  @IsNotEmpty({ message: 'Refresh token missing' })
+  @IsString()
+  refreshToken: string;
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(private authService: AuthService) {}
 
   @Post('register')
-  async register(@Body() createUserDto: CreateUserDto) {
-    return this.authService.register(createUserDto);
+  register(@Body() dto: CreateUserDto) {
+    return this.authService.register(dto);
   }
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  async login(@Body() loginDto: LoginDto) {
-    const { user, accessToken, refreshToken } = await this.authService.login(
-      loginDto.email,
-      loginDto.password,
-    );
-    return {
-      message: 'Login successful',
-      user,
-      accessToken,
-      refreshToken,
-    };
+  login(@Body() dto: LoginDto) {
+    return this.authService.login(dto.email, dto.password);
   }
 
   @Post('googleSignin')
   @HttpCode(HttpStatus.OK)
-  async googleLogin(@Body() googleLoginDto: GoogleLoginDto) {
-    const { user, accessToken, refreshToken } =
-      await this.authService.googleLogin(googleLoginDto.idToken);
-
-    return {
-      message: 'Google login successful',
-      user,
-      accessToken,
-      refreshToken,
-    };
+  googleLogin(@Body() dto: GoogleLoginDto) {
+    return this.authService.googleLogin(dto.idToken);
   }
 
   @Post('refresh')
-  async refresh(@Body() body: { refreshToken: string }) {
-    const { refreshToken } = body;
-    if (!refreshToken) {
-      throw new UnauthorizedException('Refresh token missing');
-    }
-    return this.authService.refresh(refreshToken);
+  @HttpCode(HttpStatus.OK)
+  refresh(@Body() dto: RefreshTokenDto) {
+    return this.authService.refresh(dto.refreshToken);
   }
+
   @Post('logout')
-  async logout(@Body() body: { refreshToken: string }) {
-    const { refreshToken } = body;
-    if (!refreshToken) {
-      throw new UnauthorizedException('Refresh token missing');
-    }
-    return this.authService.logout(refreshToken);
+  @HttpCode(HttpStatus.OK)
+  logout(@Body() dto: RefreshTokenDto) {
+    return this.authService.logout(dto.refreshToken);
   }
 }

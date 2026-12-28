@@ -6,9 +6,10 @@ import {
   Param,
   Post,
   Put,
-  Request,
   UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '../../common/current-user.decorator';
+import type { AuthUser } from '../../common/current-user.decorator';
 import { FlowDiagramService } from './flow-diagram.service';
 import { CreateFlowDiagramDto, UpdateFlowDiagramDto } from './flow-diagram.dto';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
@@ -19,34 +20,37 @@ export class FlowDiagramController {
   constructor(private flowDiagramService: FlowDiagramService) {}
 
   @Get('project/:projectId')
-  findAllForProject(@Param('projectId') projectId: string, @Request() req) {
+  findAllForProject(
+    @Param('projectId') projectId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
     return this.flowDiagramService.findAllForProject(
       Number(projectId),
-      req.user.id,
+      user.id,
     );
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string, @Request() req) {
-    return this.flowDiagramService.findOne(Number(id), req.user.id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.flowDiagramService.findOne(Number(id), user.id);
   }
 
   @Post()
-  create(@Body() dto: CreateFlowDiagramDto, @Request() req) {
-    return this.flowDiagramService.create(dto, req.user.id);
+  create(@Body() dto: CreateFlowDiagramDto, @CurrentUser() user: AuthUser) {
+    return this.flowDiagramService.create(dto, user.id);
   }
 
   @Put(':id')
   update(
     @Param('id') id: string,
     @Body() dto: UpdateFlowDiagramDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.flowDiagramService.update(Number(id), dto, req.user.id);
+    return this.flowDiagramService.update(Number(id), dto, user.id);
   }
 
   @Delete(':id')
-  delete(@Param('id') id: string, @Request() req) {
-    return this.flowDiagramService.delete(Number(id), req.user.id);
+  delete(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.flowDiagramService.delete(Number(id), user.id);
   }
 }

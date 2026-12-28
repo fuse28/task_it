@@ -10,7 +10,13 @@ import {
   ValidateIf,
 } from 'class-validator';
 
-export const TASK_PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'] as const;
+export const TASK_PRIORITIES = [
+  'none',
+  'low',
+  'medium',
+  'high',
+  'urgent',
+] as const;
 
 export class UpdateTaskDto {
   @IsOptional()

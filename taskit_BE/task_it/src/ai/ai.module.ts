@@ -13,6 +13,12 @@ import { UsageService } from './usage.service';
 @Module({
   imports: [ProjectAccessModule, TaskModule, CommentModule, KnowledgeModule],
   controllers: [AiController],
-  providers: [AiService, AssistantService, AiLimiter, UsageService, PrismaService],
+  providers: [
+    AiService,
+    AssistantService,
+    AiLimiter,
+    UsageService,
+    PrismaService,
+  ],
 })
 export class AiModule {}

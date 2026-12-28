@@ -10,9 +10,7 @@ import { TASK_PRIORITIES } from '../project/task/task.dto';
  *
  * There is deliberately no delete action.
  */
-const isoDay = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 
 export const ActionSchema = z.discriminatedUnion('type', [
   z.object({

@@ -14,7 +14,7 @@ import { getJwtSecret } from './jwt-secret';
     JwtModule.registerAsync({
       useFactory: () => ({
         secret: getJwtSecret(),
-        signOptions: { expiresIn: '10h' },
+        // Each sign() call sets its own expiry (see auth.service.ts).
       }),
     }),
   ],

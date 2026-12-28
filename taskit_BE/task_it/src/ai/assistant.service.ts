@@ -8,7 +8,12 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { AIMessage, BaseMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
+import {
+  AIMessage,
+  BaseMessage,
+  HumanMessage,
+  ToolMessage,
+} from '@langchain/core/messages';
 import { Command } from '@langchain/langgraph';
 import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
 import { PrismaService } from '../prisma/prisma.service';
@@ -33,7 +38,12 @@ interface Thread {
 
 export type ChatResult =
   | { threadId: string; status: 'done'; reply: string }
-  | { threadId: string; status: 'awaiting_approval'; reply: string; proposals: ProposedAction[] };
+  | {
+      threadId: string;
+      status: 'awaiting_approval';
+      reply: string;
+      proposals: ProposedAction[];
+    };
 
 const THREAD_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -69,14 +79,24 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Threads are bound to the user and project that created them; nobody else can touch them. */
-  private async getThread(threadId: string, userId: number, projectId: number): Promise<Thread> {
+  private async getThread(
+    threadId: string,
+    userId: number,
+    projectId: number,
+  ): Promise<Thread> {
     // Expired conversations are removed lazily (cheap indexed delete).
     await this.prisma.aiThread
-      .deleteMany({ where: { touchedAt: { lt: new Date(Date.now() - THREAD_TTL_MS) } } })
+      .deleteMany({
+        where: { touchedAt: { lt: new Date(Date.now() - THREAD_TTL_MS) } },
+      })
       .catch(() => undefined);
-    const row = await this.prisma.aiThread.findUnique({ where: { id: threadId } });
+    const row = await this.prisma.aiThread.findUnique({
+      where: { id: threadId },
+    });
     if (!row || row.userId !== userId || row.projectId !== projectId) {
-      throw new NotFoundException('This conversation has expired. Start a new one.');
+      throw new NotFoundException(
+        'This conversation has expired. Start a new one.',
+      );
     }
     return {
       userId: row.userId,
@@ -93,7 +113,11 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       pending: [...thread.pending],
       touchedAt: new Date(),
     };
-    await this.prisma.aiThread.upsert({ where: { id }, create: { id, ...data }, update: data });
+    await this.prisma.aiThread.upsert({
+      where: { id },
+      create: { id, ...data },
+      update: data,
+    });
   }
 
   private graphFor(projectId: number, userId: number) {
@@ -109,7 +133,10 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
           }),
           loadSnapshot(this.prisma, projectId),
         ]);
-        const titles = snapshot.tasks.slice(0, 12).map((t) => t.title).join('; ');
+        const titles = snapshot.tasks
+          .slice(0, 12)
+          .map((t) => t.title)
+          .join('; ');
         return `Name: ${project?.name}
 Description: ${project?.description ?? '-'}
 Sample task titles: ${titles || '-'}`;
@@ -126,14 +153,15 @@ Sample task titles: ${titles || '-'}`;
     result: { messages: BaseMessage[]; __interrupt__?: { value: unknown }[] },
     thread: Thread,
   ): ChatResult {
-    const lastAi = [...result.messages].reverse().find((m) => m instanceof AIMessage) as
-      | AIMessage
-      | undefined;
+    const lastAi = [...result.messages]
+      .reverse()
+      .find((m) => m instanceof AIMessage);
     const reply = lastAi?.text?.trim() ?? '';
 
     const interrupt = result.__interrupt__?.[0];
     if (interrupt) {
-      const proposals = (interrupt.value as { proposals: ProposedAction[] }).proposals;
+      const proposals = (interrupt.value as { proposals: ProposedAction[] })
+        .proposals;
       thread.pending = new Set(proposals.map((p) => p.id));
       return { threadId, status: 'awaiting_approval', reply, proposals };
     }
@@ -145,7 +173,12 @@ Sample task titles: ${titles || '-'}`;
    * A user message. Starts a new thread (conversation) or continues one. The graph runs until
    * it either answers or reaches the approval step and pauses.
    */
-  async chat(projectId: number, userId: number, message: string, threadId?: string) {
+  async chat(
+    projectId: number,
+    userId: number,
+    message: string,
+    threadId?: string,
+  ) {
     await this.projectAccess.assertProjectMember(userId, projectId);
     await this.limiter.consume(userId);
     await this.usage.assertWithinBudget(userId);
@@ -162,7 +195,9 @@ Sample task titles: ${titles || '-'}`;
     }
     if (thread.pending.size > 0) {
       // The model is waiting for tool results; a new user message would corrupt the thread.
-      throw new ConflictException('Approve or decline the pending changes first.');
+      throw new ConflictException(
+        'Approve or decline the pending changes first.',
+      );
     }
 
     // Counts the real tokens of every model call made during this request.
@@ -170,10 +205,14 @@ Sample task titles: ${titles || '-'}`;
     try {
       const result = await this.graphFor(projectId, userId).invoke(
         { messages: [new HumanMessage(message)] },
-        { configurable: { thread_id: id }, recursionLimit: 20, callbacks: [tracker] },
+        {
+          configurable: { thread_id: id },
+          recursionLimit: 20,
+          callbacks: [tracker],
+        },
       );
-      const out = this.toResult(id!, result, thread);
-      await this.saveThread(id!, thread);
+      const out = this.toResult(id, result, thread);
+      await this.saveThread(id, thread);
       return out;
     } catch (error) {
       this.logger.error(`chat failed: ${(error as Error).message}`);
@@ -184,7 +223,12 @@ Sample task titles: ${titles || '-'}`;
   }
 
   /** The user's decision on a paused run: which proposals to apply. Everything else is declined. */
-  async resume(projectId: number, userId: number, threadId: string, approvedIds: string[]) {
+  async resume(
+    projectId: number,
+    userId: number,
+    threadId: string,
+    approvedIds: string[],
+  ) {
     await this.projectAccess.assertProjectMember(userId, projectId);
     const thread = await this.getThread(threadId, userId, projectId);
     if (thread.pending.size === 0) {
@@ -201,18 +245,25 @@ Sample task titles: ${titles || '-'}`;
     try {
       const result = await this.graphFor(projectId, userId).invoke(
         new Command({ resume: { approvedIds } }),
-        { configurable: { thread_id: threadId }, recursionLimit: 20, callbacks: [tracker] },
+        {
+          configurable: { thread_id: threadId },
+          recursionLimit: 20,
+          callbacks: [tracker],
+        },
       );
 
       // Report what happened to each proposal, from the tool messages the graph produced.
-      const results: Record<string, { ok: boolean; declined: boolean; message: string }> = {};
+      const results: Record<
+        string,
+        { ok: boolean; declined: boolean; message: string }
+      > = {};
       for (const m of result.messages) {
         if (m instanceof ToolMessage && pendingIds.includes(m.tool_call_id)) {
           const kind = (m.artifact as ToolOutcome | undefined)?.kind;
           results[m.tool_call_id] = {
             ok: kind === 'applied',
             declined: kind === 'declined',
-            message: String(m.content),
+            message: m.text,
           };
         }
       }
@@ -231,16 +282,22 @@ Sample task titles: ${titles || '-'}`;
    * Executes ONE approved action through the same services the normal UI uses, so all the
    * usual permission checks apply. Ids are re-checked against the project here as well.
    */
-  private async runAction(projectId: number, userId: number, action: Action): Promise<string> {
+  private async runAction(
+    projectId: number,
+    userId: number,
+    action: Action,
+  ): Promise<string> {
     await this.projectAccess.assertProjectMember(userId, projectId);
+    // The services re-check access and members; this adds "must be in THIS project".
     const snapshot = await loadSnapshot(this.prisma, projectId);
-    const memberIds = new Set(snapshot.members.map((m) => m.id));
     const taskIds = new Set(snapshot.tasks.map((t) => t.id));
     const needStage = (id: number) => {
-      if (!snapshot.stages.has(id)) throw new Error(`Stage ${id} is not in this project`);
+      if (!snapshot.stages.has(id))
+        throw new Error(`Stage ${id} is not in this project`);
     };
     const needTask = (id: number) => {
-      if (!taskIds.has(id)) throw new Error(`Task ${id} is not in this project`);
+      if (!taskIds.has(id))
+        throw new Error(`Task ${id} is not in this project`);
     };
     const toDate = (d: string) => new Date(`${d}T00:00:00.000Z`);
 
@@ -255,23 +312,26 @@ Sample task titles: ${titles || '-'}`;
         );
         const extra = {
           ...(action.priority ? { priority: action.priority } : {}),
-          ...(action.dueDate ? { dueDate: toDate(action.dueDate).toISOString() } : {}),
+          ...(action.dueDate
+            ? { dueDate: toDate(action.dueDate).toISOString() }
+            : {}),
         };
-        if (Object.keys(extra).length > 0) await this.taskService.update(row.id, extra, userId);
+        if (Object.keys(extra).length > 0)
+          await this.taskService.update(row.id, extra, userId);
         return `created "${row.title}"`;
       }
       case 'update_task': {
         needTask(action.taskId);
-        if (action.assigneeIds?.some((id) => !memberIds.has(id))) {
-          throw new Error('Assignees must be project members');
-        }
-        const { type: _type, taskId, dueDate, ...rest } = action;
+        const { type: _type, taskId, dueDate, ...rest } = action; // eslint-disable-line @typescript-eslint/no-unused-vars
         await this.taskService.update(
           taskId,
           {
             ...rest,
             ...(dueDate !== undefined
-              ? { dueDate: dueDate === null ? null : toDate(dueDate).toISOString() }
+              ? {
+                  dueDate:
+                    dueDate === null ? null : toDate(dueDate).toISOString(),
+                }
               : {}),
           },
           userId,
@@ -282,7 +342,12 @@ Sample task titles: ${titles || '-'}`;
         needTask(action.taskId);
         needStage(action.stageId);
         // A large position means "end of the stage"; the service clamps it.
-        await this.taskService.move(action.taskId, action.stageId, 100000, userId);
+        await this.taskService.move(
+          action.taskId,
+          action.stageId,
+          100000,
+          userId,
+        );
         return `moved task ${action.taskId}`;
       }
       case 'add_comment': {

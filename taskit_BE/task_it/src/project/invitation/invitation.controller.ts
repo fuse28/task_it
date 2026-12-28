@@ -6,9 +6,10 @@ import {
   Param,
   ParseIntPipe,
   Post,
-  Request,
   UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '../../common/current-user.decorator';
+import type { AuthUser } from '../../common/current-user.decorator';
 import { InvitationService } from './invitation.service';
 import { CreateInvitationDto } from './invitation.dto';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
@@ -22,15 +23,18 @@ export class InvitationController {
   create(
     @Param('projectId', ParseIntPipe) projectId: number,
     @Body() dto: CreateInvitationDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.invitationService.create(projectId, dto.email, req.user);
+    return this.invitationService.create(projectId, dto.email, user);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('projects/:projectId/invitations')
-  list(@Param('projectId', ParseIntPipe) projectId: number, @Request() req) {
-    return this.invitationService.list(projectId, req.user.id);
+  list(
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.invitationService.list(projectId, user.id);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -38,9 +42,9 @@ export class InvitationController {
   revoke(
     @Param('projectId', ParseIntPipe) projectId: number,
     @Param('id', ParseIntPipe) id: number,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.invitationService.revoke(projectId, id, req.user.id);
+    return this.invitationService.revoke(projectId, id, user.id);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -48,9 +52,9 @@ export class InvitationController {
   removeMember(
     @Param('projectId', ParseIntPipe) projectId: number,
     @Param('userId', ParseIntPipe) userId: number,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.invitationService.removeMember(projectId, userId, req.user.id);
+    return this.invitationService.removeMember(projectId, userId, user.id);
   }
 
   /** Public so the invite page can describe the invitation before sign-in. */
@@ -61,7 +65,7 @@ export class InvitationController {
 
   @UseGuards(JwtAuthGuard)
   @Post('invitations/:token/accept')
-  accept(@Param('token') token: string, @Request() req) {
-    return this.invitationService.accept(token, req.user);
+  accept(@Param('token') token: string, @CurrentUser() user: AuthUser) {
+    return this.invitationService.accept(token, user);
   }
 }

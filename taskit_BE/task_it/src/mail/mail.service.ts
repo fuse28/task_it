@@ -52,7 +52,9 @@ export class MailService {
       });
       return true;
     } catch (error) {
-      this.logger.error(`Failed to send email to ${message.to}: ${error.message}`);
+      this.logger.error(
+        `Failed to send email to ${message.to}: ${(error as Error).message}`,
+      );
       return false;
     }
   }

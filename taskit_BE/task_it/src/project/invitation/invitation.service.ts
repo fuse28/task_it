@@ -6,11 +6,11 @@ import {
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
+import { userSelect } from '../../common/selects';
 import { MailService } from '../../mail/mail.service';
 import { ProjectAccessService } from '../project-access.service';
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const userSelect = { id: true, name: true, email: true };
 
 const hashToken = (token: string) =>
   createHash('sha256').update(token).digest('hex');
@@ -149,10 +149,14 @@ export class InvitationService {
       this.prisma.projectInvitation.delete({ where: { id: invitation.id } }),
     ]);
 
-    return { projectName: invitation.project.name };
+    return { projectId: invitation.project.id, projectName: invitation.project.name };
   }
 
-  async removeMember(projectId: number, memberId: number, actingUserId: number) {
+  async removeMember(
+    projectId: number,
+    memberId: number,
+    actingUserId: number,
+  ) {
     await this.projectAccess.assertProjectMember(actingUserId, projectId);
     const project = await this.prisma.project.findUniqueOrThrow({
       where: { id: projectId },

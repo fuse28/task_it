@@ -50,7 +50,7 @@ export async function getInvitationPreview(token: string): Promise<InvitationPre
   return res.data;
 }
 
-export async function acceptInvitation(token: string): Promise<{ projectName: string }> {
+export async function acceptInvitation(token: string): Promise<{ projectId: number; projectName: string }> {
   const res = await API.post(`/invitations/${token}/accept`);
   return res.data;
 }

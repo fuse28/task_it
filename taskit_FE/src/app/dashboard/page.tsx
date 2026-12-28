@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { cn, slugify } from "@/lib/utils";
+import { cn, projectPath } from "@/lib/utils";
 import { gradientFor, initialsOf } from "@/lib/visual";
 import { useDashboard } from "./hooks/useDashboard";
 import { formatDue, isOverdue, priorityMeta } from "../projects/[projectName]/tasks/taskMeta";
@@ -56,7 +56,6 @@ export default function Dashboard() {
   if (!isAuthenticated) return null;
 
   const stats = data?.stats;
-  const boardHref = (projectName: string) => `/projects/${slugify(projectName)}/tasks`;
   const firstName = (user?.name || user?.email || "").split(/[\s@]/)[0];
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
@@ -133,7 +132,7 @@ export default function Dashboard() {
                     return (
                       <li key={task.id}>
                         <Link
-                          href={boardHref(task.projectName)}
+                          href={projectPath({ id: task.projectId, name: task.projectName })}
                           className="group flex items-center gap-3 rounded-xl px-4 py-3 transition-colors hover:bg-accent/60"
                         >
                           <span
@@ -187,7 +186,7 @@ export default function Dashboard() {
                   {data.projectProgress.map((project) => {
                     const pct = project.total ? Math.round((project.done / project.total) * 100) : 0;
                     return (
-                      <Link key={project.id} href={boardHref(project.name)} className="group block space-y-2">
+                      <Link key={project.id} href={projectPath(project)} className="group block space-y-2">
                         <div className="flex items-center gap-3">
                           <div
                             className="flex size-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold text-white"

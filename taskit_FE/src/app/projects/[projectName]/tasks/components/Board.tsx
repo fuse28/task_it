@@ -27,11 +27,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LayoutGridIcon } from "lucide-react";
-import { useCreateSection } from "../../hooks/useCreateSection";
 import { useSections } from "../../hooks/useSection";
-import { useCreateStage } from "../../hooks/useCreateStage";
-import { useUpdateStage } from "../../hooks/useUpdateStage";
-import { useCreateTask } from "../../hooks/useCreateTask";
 import type { TeamMember, TaskSummary } from "../types";
 import { notifyError } from "@/lib/notify";
 
@@ -47,7 +43,9 @@ interface Section {
   stages: Stage[];
 }
 
+/** Drag ids look like "task-12", "stage-3" or "section-1". */
 const kindOf = (id: string | number) => String(id).split("-")[0];
+const numberOf = (id: string | number) => Number(String(id).split("-")[1]);
 
 /**
  * Which drop zone is the pointer over?
@@ -83,13 +81,17 @@ const NO_SECTIONS: Section[] = [];
 export default function Board({ projectId, team }: { projectId: number; team: TeamMember[] }) {
   const { data, isLoading, isError, error, refetch, isRefetching } = useSections(projectId);
   const sections: Section[] = data ?? NO_SECTIONS;
-  const createSection = useCreateSection(projectId);
-  const createStage = useCreateStage(projectId);
-  const updateStage = useUpdateStage(projectId);
-  const createTask = useCreateTask(projectId);
   const moveTask = useMoveTask(projectId);
-  const { removeStage, removeSection, reorderStage, reorderSection } =
-    useBoardMutations(projectId);
+  const {
+    addSection: createSection,
+    addStage: createStage,
+    renameStage: updateStage,
+    addTask: createTask,
+    removeStage,
+    removeSection,
+    reorderStage,
+    reorderSection,
+  } = useBoardMutations(projectId);
 
   const [activeSectionId, setActiveSectionId] = useState<number | null>(null);
   const [addingStage, setAddingStage] = useState(false);
@@ -131,19 +133,17 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sections, activeSectionId]);
 
-  const taskIdOf = (id: string | number) => Number(String(id).replace("task-", ""));
+  const taskIdOf = numberOf;
 
   function findStageOf(id: string | number): number | null {
     const sid = String(id);
-    if (sid.startsWith("stage-")) return Number(sid.slice(6));
+    if (sid.startsWith("stage-")) return numberOf(sid);
     const taskId = taskIdOf(sid);
     for (const [stageId, tasks] of Object.entries(items)) {
       if (tasks.some((t) => t.id === taskId)) return Number(stageId);
     }
     return null;
   }
-
-  const dragKind = (id: string | number) => String(id).split("-")[0];
 
   function handleDeleteStage(stageId: number) {
     const count = items[stageId]?.length ?? 0;
@@ -161,7 +161,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
   }
 
   function handleDragStart(e: DragStartEvent) {
-    if (dragKind(e.active.id) !== "task") return;
+    if (kindOf(e.active.id) !== "task") return;
     dragging.current = true;
     const stageId = findStageOf(e.active.id);
     if (stageId === null) return;
@@ -174,7 +174,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
   // Moving into a different stage happens live, while hovering.
   function handleDragOver(e: DragOverEvent) {
     const { active, over } = e;
-    if (!over || dragKind(active.id) !== "task") return;
+    if (!over || kindOf(active.id) !== "task") return;
     if (String(over.id).startsWith("section-")) return;
     const from = findStageOf(active.id);
     const to = findStageOf(over.id);
@@ -199,10 +199,10 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
 
   function handleDragEnd(e: DragEndEvent) {
     const { active, over } = e;
-    const kind = dragKind(active.id);
+    const kind = kindOf(active.id);
 
     if (kind === "stage" && over) {
-      const from = Number(String(active.id).slice(6));
+      const from = numberOf(active.id);
       const overStage = findStageOf(over.id);
       const stages = activeSection?.stages ?? [];
       const to = stages.findIndex((st) => st.id === overStage);
@@ -216,7 +216,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     }
     if (kind === "section") {
       if (over && String(over.id).startsWith("section-") && over.id !== active.id) {
-        const from = Number(String(active.id).slice(8));
+        const from = numberOf(active.id);
         const to = sections.findIndex((s: Section) => `section-${s.id}` === String(over.id));
         if (to >= 0) {
           reorderSection.mutate(
@@ -237,10 +237,8 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     const taskId = taskIdOf(active.id);
 
     // Dropped on another section tab: move to the end of that section's first stage.
-    if (over && String(over.id).startsWith("section-") && Number(String(over.id).slice(8)) !== activeSectionId) {
-      const targetSection = sections.find(
-        (s: Section) => s.id === Number(String(over.id).slice(8))
-      );
+    if (over && kindOf(over.id) === "section" && numberOf(over.id) !== activeSectionId) {
+      const targetSection = sections.find((s: Section) => s.id === numberOf(over.id));
       const targetStage = targetSection?.stages[0];
       if (!targetStage) {
         toast.error("Add a stage to that section first");
@@ -249,9 +247,11 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
       }
       moveTask.mutate(
         { taskId, stageId: targetStage.id, position: targetStage.tasks.length },
-        { onError: (error) => notifyError(error, "Failed to move task") }
+        {
+          onSuccess: () => toast.success(`Moved to ${targetSection.title}`),
+          onError: (error) => notifyError(error, "Failed to move task"),
+        }
       );
-      toast.success(`Moved to ${targetSection.title}`);
       return;
     }
 

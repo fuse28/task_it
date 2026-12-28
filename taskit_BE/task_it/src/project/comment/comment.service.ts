@@ -1,9 +1,12 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { userSelect } from '../../common/selects';
 import { ProjectAccessService } from '../project-access.service';
 import { KnowledgeService } from '../../knowledge/knowledge.service';
-
-const userSelect = { id: true, name: true, email: true };
 
 @Injectable()
 export class CommentService {
@@ -19,7 +22,11 @@ export class CommentService {
     content: string,
     mentionedUserIds: number[] = [],
   ) {
-    await this.projectAccess.assertTaskMember(authorId, taskId);
+    const projectId = await this.projectAccess.assertTaskMember(
+      authorId,
+      taskId,
+    );
+    await this.projectAccess.assertAllMembers(projectId, mentionedUserIds);
     const created = await this.prisma.comment.create({
       data: {
         taskId,
@@ -36,23 +43,36 @@ export class CommentService {
     return created;
   }
 
+  /** The comment, if `userId` wrote it and is still on the project. */
+  private async findOwn(id: number, userId: number, verb: 'edit' | 'delete') {
+    const comment = await this.prisma.comment.findUnique({ where: { id } });
+    if (!comment) throw new NotFoundException('Comment not found');
+    const projectId = await this.projectAccess.assertTaskMember(
+      userId,
+      comment.taskId,
+    );
+    if (comment.authorId !== userId) {
+      throw new ForbiddenException(`You can only ${verb} your own comments`);
+    }
+    return { comment, projectId };
+  }
+
   async update(
     id: number,
     userId: number,
     content: string,
     mentionedUserIds: number[] = [],
   ) {
-    const comment = await this.prisma.comment.findUnique({ where: { id } });
-    if (!comment) throw new NotFoundException('Comment not found');
-    if (comment.authorId !== userId) {
-      throw new ForbiddenException('You can only edit your own comments');
-    }
+    const { comment, projectId } = await this.findOwn(id, userId, 'edit');
+    await this.projectAccess.assertAllMembers(projectId, mentionedUserIds);
 
     const updated = await this.prisma.comment.update({
       where: { id },
       data: {
         content,
-        mentions: { set: mentionedUserIds.map((mentionId) => ({ id: mentionId })) },
+        mentions: {
+          set: mentionedUserIds.map((mentionId) => ({ id: mentionId })),
+        },
       },
       include: {
         author: { select: userSelect },
@@ -64,11 +84,7 @@ export class CommentService {
   }
 
   async delete(id: number, userId: number) {
-    const comment = await this.prisma.comment.findUnique({ where: { id } });
-    if (!comment) throw new NotFoundException('Comment not found');
-    if (comment.authorId !== userId) {
-      throw new ForbiddenException('You can only delete your own comments');
-    }
+    const { comment } = await this.findOwn(id, userId, 'delete');
 
     const deleted = await this.prisma.comment.delete({ where: { id } });
     this.knowledge.scheduleReindexTask(comment.taskId);

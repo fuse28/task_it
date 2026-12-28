@@ -5,9 +5,10 @@ import {
   Param,
   Post,
   Put,
-  Request,
   UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '../../common/current-user.decorator';
+import type { AuthUser } from '../../common/current-user.decorator';
 import { CommentService } from './comment.service';
 import { CreateCommentDto, UpdateCommentDto } from './comment.dto';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
@@ -21,11 +22,11 @@ export class CommentController {
   create(
     @Param('taskId') taskId: string,
     @Body() dto: CreateCommentDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
     return this.commentService.create(
       Number(taskId),
-      req.user.id,
+      user.id,
       dto.content,
       dto.mentionedUserIds,
     );
@@ -35,18 +36,18 @@ export class CommentController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdateCommentDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
     return this.commentService.update(
       Number(id),
-      req.user.id,
+      user.id,
       dto.content,
       dto.mentionedUserIds,
     );
   }
 
   @Delete('comments/:id')
-  delete(@Param('id') id: string, @Request() req) {
-    return this.commentService.delete(Number(id), req.user.id);
+  delete(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.commentService.delete(Number(id), user.id);
   }
 }

@@ -1,17 +1,23 @@
 import {
+  Body,
   Controller,
+  Delete,
   Get,
+  Param,
+  ParseIntPipe,
   Post,
   Put,
-  Delete,
-  Param,
-  Body,
-  Request,
   UseGuards,
 } from '@nestjs/common';
 import { StageService } from './stage.service';
-import { MovePositionDto, UpdateTitleDto } from './stage.dto';
+import {
+  CreateTitleDto,
+  MovePositionDto,
+  UpdateTitleDto,
+} from '../../common/dto';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
+import { CurrentUser } from '../../common/current-user.decorator';
+import type { AuthUser } from '../../common/current-user.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('stages')
@@ -19,35 +25,42 @@ export class StageController {
   constructor(private stageService: StageService) {}
 
   @Get('section/:sectionId')
-  findAll(@Param('sectionId') sectionId: string, @Request() req) {
-    return this.stageService.findAll(Number(sectionId), req.user.id);
+  findAll(
+    @Param('sectionId', ParseIntPipe) sectionId: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.stageService.findAll(sectionId, user.id);
   }
 
   @Post('section/:sectionId')
   create(
-    @Param('sectionId') sectionId: string,
-    @Body('title') title: string,
-    @Request() req,
+    @Param('sectionId', ParseIntPipe) sectionId: number,
+    @Body() dto: CreateTitleDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.stageService.create(Number(sectionId), title, req.user.id);
+    return this.stageService.create(sectionId, dto.title, user.id);
   }
 
   @Put(':id/move')
   move(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: MovePositionDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.stageService.move(Number(id), dto.position, req.user.id);
+    return this.stageService.move(id, dto.position, user.id);
   }
 
   @Put(':id')
-  update(@Param('id') id: string, @Body() data: UpdateTitleDto, @Request() req) {
-    return this.stageService.update(Number(id), data, req.user.id);
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTitleDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.stageService.update(id, dto, user.id);
   }
 
   @Delete(':id')
-  delete(@Param('id') id: string, @Request() req) {
-    return this.stageService.delete(Number(id), req.user.id);
+  delete(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.stageService.delete(id, user.id);
   }
 }

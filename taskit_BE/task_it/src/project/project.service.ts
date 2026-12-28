@@ -1,11 +1,13 @@
 import {
-  Injectable,
   BadRequestException,
+  Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { userSelect } from '../common/selects';
 import { CreateProjectDto, UpdateProjectDto } from './project.dto';
 import { ProjectAccessService } from './project-access.service';
+import { projectSlug, slugify } from '../common/slug';
 
 @Injectable()
 export class ProjectService {
@@ -14,96 +16,87 @@ export class ProjectService {
     private projectAccess: ProjectAccessService,
   ) {}
 
-  async createProject(dto: CreateProjectDto, creatorId: number) {
-    const existing = await this.prisma.project.findUnique({
-      where: { name: dto.name },
+  /**
+   * Names are unique among the projects ONE person is on, not across all users: two people can
+   * each have a "Website". (URLs carry the project id, so equal names never collide there.)
+   */
+  private async assertNameFree(
+    userId: number,
+    name: string,
+    exceptId?: number,
+  ) {
+    const clash = await this.prisma.project.findFirst({
+      where: {
+        name: { equals: name.trim(), mode: 'insensitive' },
+        team: { some: { id: userId } },
+        ...(exceptId ? { NOT: { id: exceptId } } : {}),
+      },
+      select: { id: true },
     });
-
-    if (existing) {
-      throw new BadRequestException(`Project "${dto.name}" already exists`);
+    if (clash) {
+      throw new BadRequestException(
+        `You already have a project named "${name.trim()}"`,
+      );
     }
+  }
 
+  async createProject(dto: CreateProjectDto, creatorId: number) {
+    await this.assertNameFree(creatorId, dto.name);
     const project = await this.prisma.project.create({
       data: {
-        name: dto.name,
+        name: dto.name.trim(),
         description: dto.description || null,
         // Teammates join by accepting an emailed invitation.
         team: { connect: { id: creatorId } },
       },
-      include: {
-        team: {
-          select: { id: true, name: true, email: true },
-        },
-      },
+      include: { team: { select: userSelect } },
     });
-
-    return {
-      message: 'Project created successfully',
-      project,
-    };
+    return { message: 'Project created successfully', project };
   }
 
   getAllProjects(userId: number) {
     return this.prisma.project.findMany({
       where: { team: { some: { id: userId } } },
-      include: {
-        team: {
-          select: { id: true, name: true, email: true },
-        },
-      },
+      include: { team: { select: userSelect } },
     });
   }
 
   async deleteProject(id: number, userId: number) {
     await this.projectAccess.assertProjectMember(userId, id);
-    return this.prisma.project.delete({
-      where: { id },
-    });
+    return this.prisma.project.delete({ where: { id } });
   }
 
   async updateProject(id: number, dto: UpdateProjectDto, userId: number) {
     await this.projectAccess.assertProjectMember(userId, id);
-    const project = await this.prisma.project.findUnique({ where: { id } });
-    if (!project) {
-      throw new NotFoundException(`Project #${id} not found`);
-    }
-
-    if (dto.name && dto.name !== project.name) {
-      const existing = await this.prisma.project.findUnique({
-        where: { name: dto.name },
-      });
-      if (existing) {
-        throw new BadRequestException(`Project "${dto.name}" already exists`);
-      }
-    }
+    if (dto.name !== undefined) await this.assertNameFree(userId, dto.name, id);
 
     return this.prisma.project.update({
       where: { id },
       data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.description !== undefined
+          ? { description: dto.description }
+          : {}),
       },
-      include: {
-        team: { select: { id: true, name: true, email: true } },
-      },
+      include: { team: { select: userSelect } },
     });
   }
 
-  async findByName(projectName: string, userId: number) {
-    const decodedName = projectName.replace(/-/g, ' ');
-    const project = await this.prisma.project.findFirst({
-      where: {
-        name: { equals: decodedName, mode: 'insensitive' },
-        team: { some: { id: userId } },
-      },
-      include: {
-        team: {
-          select: { id: true, name: true, email: true },
-        },
-      },
+  /**
+   * Finds one of the user's projects from its URL slug, e.g. "website-12" (see common/slug.ts).
+   * Older links without the id ("website") still work as long as the name is unambiguous.
+   */
+  async findBySlug(rawSlug: string, userId: number) {
+    const projects = await this.prisma.project.findMany({
+      where: { team: { some: { id: userId } } },
+      include: { team: { select: userSelect } },
     });
+    const slug = decodeURIComponent(rawSlug).toLowerCase();
+    const project =
+      projects.find((p) => projectSlug(p) === slug) ??
+      projects.find((p) => slugify(p.name) === slug);
     if (!project) {
-      throw new NotFoundException(`Project "${decodedName}" not found`);
+      throw new NotFoundException('Project not found');
     }
     return project;
   }

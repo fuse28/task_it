@@ -20,7 +20,14 @@ export class UsageTracker extends BaseCallbackHandler {
     for (const generations of output.generations) {
       for (const generation of generations) {
         const usage = (
-          generation as { message?: { usage_metadata?: { input_tokens?: number; output_tokens?: number } } }
+          generation as {
+            message?: {
+              usage_metadata?: {
+                input_tokens?: number;
+                output_tokens?: number;
+              };
+            };
+          }
         ).message?.usage_metadata;
         if (usage) {
           this.inputTokens += usage.input_tokens ?? 0;
@@ -51,7 +58,10 @@ export class UsageService {
   }
 
   get globalDailyLimit() {
-    return Number(process.env.AI_GLOBAL_DAILY_TOKEN_LIMIT) || DEFAULT_GLOBAL_DAILY_LIMIT;
+    return (
+      Number(process.env.AI_GLOBAL_DAILY_TOKEN_LIMIT) ||
+      DEFAULT_GLOBAL_DAILY_LIMIT
+    );
   }
 
   /** Kill switch: set AI_ENABLED=false and restart to turn every AI feature off immediately. */
@@ -75,9 +85,12 @@ export class UsageService {
       where: { day: this.today() },
       _sum: { inputTokens: true, outputTokens: true },
     });
-    const usedByEveryone = (total._sum.inputTokens ?? 0) + (total._sum.outputTokens ?? 0);
+    const usedByEveryone =
+      (total._sum.inputTokens ?? 0) + (total._sum.outputTokens ?? 0);
     if (usedByEveryone >= this.globalDailyLimit) {
-      this.logger.warn(`Global AI budget reached (${usedByEveryone} tokens today).`);
+      this.logger.warn(
+        `Global AI budget reached (${usedByEveryone} tokens today).`,
+      );
       throw new HttpException(
         'The AI assistant has reached its daily capacity. Please try again tomorrow.',
         HttpStatus.SERVICE_UNAVAILABLE,
@@ -115,7 +128,9 @@ export class UsageService {
         },
       });
     } catch (error) {
-      this.logger.warn(`Could not record AI usage: ${(error as Error).message}`);
+      this.logger.warn(
+        `Could not record AI usage: ${(error as Error).message}`,
+      );
     }
   }
 }

@@ -3,14 +3,15 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { isAxiosError } from "axios";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { MailOpenIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { slugify } from "@/lib/utils";
+import { projectPath } from "@/lib/utils";
+import { getErrorMessage } from "@/lib/errors";
+import { hasSession, signOut } from "@/lib/session";
 import {
   acceptInvitation,
   getInvitationPreview,
@@ -19,10 +20,11 @@ import {
 export default function InvitePage() {
   const { token } = useParams<{ token: string }>();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
 
   useEffect(() => {
-    setSignedIn(!!localStorage.getItem("accessToken"));
+    setSignedIn(hasSession());
   }, []);
 
   const preview = useQuery({
@@ -35,15 +37,11 @@ export default function InvitePage() {
     mutationFn: () => acceptInvitation(token),
     onSuccess: (result) => {
       toast.success(`You joined ${result.projectName}`);
-      router.push(`/projects/${slugify(result.projectName)}/tasks`);
+      router.push(projectPath({ id: result.projectId, name: result.projectName }));
     },
   });
 
-  const acceptError = accept.error
-    ? isAxiosError(accept.error)
-      ? (accept.error.response?.data?.message as string | undefined)
-      : undefined
-    : undefined;
+  const acceptError = accept.error ? getErrorMessage(accept.error) : undefined;
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
@@ -97,9 +95,8 @@ export default function InvitePage() {
                     <button
                       type="button"
                       className="underline"
-                      onClick={() => {
-                        localStorage.removeItem("accessToken");
-                        localStorage.removeItem("refreshToken");
+                      onClick={async () => {
+                        await signOut(queryClient);
                         router.push(`/auth?redirect=${encodeURIComponent(`/invite/${token}`)}`);
                       }}
                     >

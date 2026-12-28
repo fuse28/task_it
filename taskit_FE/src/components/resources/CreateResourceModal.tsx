@@ -2,44 +2,39 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { UseMutationResult } from "@tanstack/react-query";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
-  DialogClose,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAllProjects } from "@/app/projects/hooks/project";
-import { useCreateFlowDiagram } from "../hooks/useFlowDiagrams";
-import { slugify } from "@/lib/utils";
+import { projectPath } from "@/lib/utils";
 import { notifyError } from "@/lib/notify";
+import type { ResourceKind } from "./resourceKinds";
 
-interface CreateFlowDiagramModalProps {
+type CreateMutation = UseMutationResult<{ id: number }, Error, { projectId: number; name: string }>;
+
+interface CreateResourceModalProps {
+  kind: ResourceKind;
+  create: CreateMutation;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   currentProjectId: number;
 }
 
-export function CreateFlowDiagramModal({
-  open,
-  onOpenChange,
-  currentProjectId,
-}: CreateFlowDiagramModalProps) {
+/** "New whiteboard" / "New flow diagram": a name and a project, then open the new item. */
+export function CreateResourceModal({ kind, create, open, onOpenChange, currentProjectId }: CreateResourceModalProps) {
   const router = useRouter();
   const { data: projects = [] } = useAllProjects(open);
-  const createFlowDiagram = useCreateFlowDiagram();
 
   const [name, setName] = useState("");
   const [projectId, setProjectId] = useState(String(currentProjectId));
@@ -61,20 +56,15 @@ export function CreateFlowDiagramModal({
       return;
     }
 
-    createFlowDiagram.mutate(
+    create.mutate(
       { projectId: Number(projectId), name: trimmed },
       {
-        onSuccess: (diagram) => {
+        onSuccess: (created) => {
           onOpenChange(false);
-          const project = projects.find(
-            (p: { id: number }) => p.id === Number(projectId)
-          );
-          const slug = project ? slugify(project.name) : undefined;
-          if (slug) {
-            router.push(`/projects/${slug}/flow-diagram/${diagram.id}`);
-          }
+          const project = projects.find((p: { id: number }) => p.id === Number(projectId));
+          if (project) router.push(`${projectPath(project, kind.path)}/${created.id}`);
         },
-        onError: (error) => notifyError(error, "Failed to create flow diagram"),
+        onError: (err) => notifyError(err, `Failed to create ${kind.noun}`),
       }
     );
   }
@@ -84,16 +74,16 @@ export function CreateFlowDiagramModal({
       <DialogContent className="sm:max-w-[425px]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>New flow diagram</DialogTitle>
+            <DialogTitle>New {kind.noun}</DialogTitle>
             <DialogDescription>Give it a name. You can rename it any time.</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
-              <Label htmlFor="diagramName">Name</Label>
+              <Label htmlFor="resourceName">Name</Label>
               <Input
-                id="diagramName"
-                placeholder="e.g. Checkout Flow"
+                id="resourceName"
+                placeholder={kind.placeholder}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 autoFocus
@@ -124,8 +114,8 @@ export function CreateFlowDiagramModal({
                 Cancel
               </Button>
             </DialogClose>
-            <Button type="submit" variant="brand" disabled={createFlowDiagram.isPending}>
-              {createFlowDiagram.isPending ? "Creating…" : "Create diagram"}
+            <Button type="submit" variant="brand" disabled={create.isPending}>
+              {create.isPending ? "Creating…" : `Create ${kind.noun}`}
             </Button>
           </DialogFooter>
         </form>

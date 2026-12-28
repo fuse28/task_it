@@ -7,7 +7,9 @@ export function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
   if (secret) return secret;
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('JWT_SECRET is not set. Refusing to start with an insecure default.');
+    throw new Error(
+      'JWT_SECRET is not set. Refusing to start with an insecure default.',
+    );
   }
   return 'dev-only-insecure-secret';
 }

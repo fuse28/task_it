@@ -29,7 +29,8 @@ export function chunkText(text: string, size = 600, overlap = 80): string[] {
       if (sentence.length > size) {
         if (current) units.push(current);
         current = '';
-        for (let i = 0; i < sentence.length; i += size) units.push(sentence.slice(i, i + size));
+        for (let i = 0; i < sentence.length; i += size)
+          units.push(sentence.slice(i, i + size));
       } else if ((current + ' ' + sentence).trim().length > size) {
         units.push(current);
         current = sentence;
@@ -46,7 +47,8 @@ export function chunkText(text: string, size = 600, overlap = 80): string[] {
   for (const unit of units) {
     if (buffer && (buffer + '\n\n' + unit).length > size) {
       chunks.push(buffer);
-      const tail = overlap > 0 ? buffer.slice(-overlap).replace(/^\S*\s/, '') : '';
+      const tail =
+        overlap > 0 ? buffer.slice(-overlap).replace(/^\S*\s/, '') : '';
       buffer = tail ? `${tail}\n\n${unit}` : unit;
     } else {
       buffer = buffer ? `${buffer}\n\n${unit}` : unit;

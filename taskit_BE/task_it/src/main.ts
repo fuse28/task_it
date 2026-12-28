@@ -17,7 +17,9 @@ async function bootstrap() {
 
   // CORS: set CORS_ORIGIN to your frontend URL(s), comma-separated, in production.
   // Left unset (local development) every origin is allowed.
-  const origins = process.env.CORS_ORIGIN?.split(',').map((o) => o.trim()).filter(Boolean);
+  const origins = process.env.CORS_ORIGIN?.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
   app.enableCors(origins?.length ? { origin: origins } : undefined);
 
   // One consistent, safe error format for every failure (see the filter for details).
@@ -32,8 +34,8 @@ async function bootstrap() {
     }),
   );
 
-  const port = process.env.PORT || 4000;
+  const port = process.env.PORT || 5000;
   await app.listen(port);
   console.log(`Application is running on: http://localhost:${port}`);
 }
-bootstrap();
+void bootstrap();

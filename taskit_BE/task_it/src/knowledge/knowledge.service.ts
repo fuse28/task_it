@@ -29,8 +29,12 @@ interface DesiredChunk {
 
 const REINDEX_DEBOUNCE_MS = 2000;
 
-const keyOf = (c: { sourceType: string; sourceId: number; ordinal: number; contentHash: string }) =>
-  `${c.sourceType}:${c.sourceId}:${c.ordinal}:${c.contentHash}`;
+const keyOf = (c: {
+  sourceType: string;
+  sourceId: number;
+  ordinal: number;
+  contentHash: string;
+}) => `${c.sourceType}:${c.sourceId}:${c.ordinal}:${c.contentHash}`;
 
 /**
  * LEARNING NOTE - the "vector store".
@@ -54,7 +58,9 @@ export class KnowledgeService {
   ) {}
 
   private hash(content: string) {
-    return createHash('sha1').update(`${this.embeddings.model}\n${content}`).digest('hex');
+    return createHash('sha1')
+      .update(`${this.embeddings.model}\n${content}`)
+      .digest('hex');
   }
 
   /** Everything searchable about one task, already split into chunks. */
@@ -68,7 +74,12 @@ export class KnowledgeService {
         priority: true,
         labels: true,
         dueDate: true,
-        stage: { select: { title: true, section: { select: { projectId: true, title: true } } } },
+        stage: {
+          select: {
+            title: true,
+            section: { select: { projectId: true, title: true } },
+          },
+        },
         comments: {
           orderBy: { createdAt: 'asc' },
           select: {
@@ -92,7 +103,9 @@ export class KnowledgeService {
       task.labels.length ? `labels ${task.labels.join(', ')}` : '',
       task.dueDate ? `due ${task.dueDate.toISOString().slice(0, 10)}` : '',
     ].filter(Boolean);
-    const body = [facts.join(', '), task.description ?? ''].filter(Boolean).join('\n\n');
+    const body = [facts.join(', '), task.description ?? '']
+      .filter(Boolean)
+      .join('\n\n');
     const pieces = chunkText(body);
     (pieces.length ? pieces : ['']).forEach((piece, ordinal) => {
       chunks.push({
@@ -128,26 +141,43 @@ export class KnowledgeService {
     const desired = await this.desiredChunks(taskId);
     if (!desired) return { added: 0, removed: 0 }; // task deleted; rows are removed by cascade
 
-    const withHash = desired.chunks.map((c) => ({ ...c, contentHash: this.hash(c.content) }));
+    const withHash = desired.chunks.map((c) => ({
+      ...c,
+      contentHash: this.hash(c.content),
+    }));
     const existing = await this.prisma.knowledgeChunk.findMany({
       where: { taskId },
-      select: { id: true, sourceType: true, sourceId: true, ordinal: true, contentHash: true, embeddingModel: true },
+      select: {
+        id: true,
+        sourceType: true,
+        sourceId: true,
+        ordinal: true,
+        contentHash: true,
+        embeddingModel: true,
+      },
     });
 
     const wanted = new Set(withHash.map(keyOf));
     const have = new Set(
-      existing.filter((e) => e.embeddingModel === this.embeddings.model).map(keyOf),
+      existing
+        .filter((e) => e.embeddingModel === this.embeddings.model)
+        .map(keyOf),
     );
 
     const removeIds = existing
-      .filter((e) => e.embeddingModel !== this.embeddings.model || !wanted.has(keyOf(e)))
+      .filter(
+        (e) =>
+          e.embeddingModel !== this.embeddings.model || !wanted.has(keyOf(e)),
+      )
       .map((e) => e.id);
     const toAdd = withHash.filter((c) => !have.has(keyOf(c)));
 
     const vectors = await this.embeddings.embed(toAdd.map((c) => c.content));
 
     await this.prisma.$transaction([
-      this.prisma.knowledgeChunk.deleteMany({ where: { id: { in: removeIds } } }),
+      this.prisma.knowledgeChunk.deleteMany({
+        where: { id: { in: removeIds } },
+      }),
       this.prisma.knowledgeChunk.createMany({
         data: toAdd.map((c, i) => ({
           projectId: desired.projectId,
@@ -179,7 +209,9 @@ export class KnowledgeService {
       setTimeout(() => {
         this.timers.delete(taskId);
         this.reindexTask(taskId).catch((error) =>
-          this.logger.warn(`Reindex of task ${taskId} failed: ${(error as Error).message}`),
+          this.logger.warn(
+            `Reindex of task ${taskId} failed: ${(error as Error).message}`,
+          ),
         );
       }, REINDEX_DEBOUNCE_MS),
     );
@@ -198,7 +230,9 @@ export class KnowledgeService {
       added += result.added;
       removed += result.removed;
     }
-    this.logger.log(`Indexed project ${projectId}: ${tasks.length} tasks, +${added} -${removed} chunks`);
+    this.logger.log(
+      `Indexed project ${projectId}: ${tasks.length} tasks, +${added} -${removed} chunks`,
+    );
     return { tasks: tasks.length, added, removed };
   }
 
@@ -210,7 +244,9 @@ export class KnowledgeService {
     if (count > 0) return;
     let running = this.projectIndexing.get(projectId);
     if (!running) {
-      running = this.reindexProject(projectId).finally(() => this.projectIndexing.delete(projectId));
+      running = this.reindexProject(projectId).finally(() =>
+        this.projectIndexing.delete(projectId),
+      );
       this.projectIndexing.set(projectId, running);
     }
     await running;
@@ -221,9 +257,18 @@ export class KnowledgeService {
     if (cached) return cached;
     const rows = await this.prisma.knowledgeChunk.findMany({
       where: { projectId, embeddingModel: this.embeddings.model },
-      select: { taskId: true, sourceType: true, sourceId: true, content: true, embedding: true },
+      select: {
+        taskId: true,
+        sourceType: true,
+        sourceId: true,
+        content: true,
+        embedding: true,
+      },
     });
-    const chunks = rows.map((r) => ({ ...r, vector: Float32Array.from(r.embedding) }));
+    const chunks = rows.map((r) => ({
+      ...r,
+      vector: Float32Array.from(r.embedding),
+    }));
     this.cache.set(projectId, chunks);
     return chunks;
   }
@@ -233,7 +278,12 @@ export class KnowledgeService {
    * a chunk from another project can never be returned.
    * Scores are cosine similarity (-1..1). With this model, ~0.3+ is usually relevant.
    */
-  async search(projectId: number, query: string, k = 6, minScore = 0.2): Promise<KnowledgeHit[]> {
+  async search(
+    projectId: number,
+    query: string,
+    k = 6,
+    minScore = 0.2,
+  ): Promise<KnowledgeHit[]> {
     await this.ensureIndexed(projectId);
     const [queryVector] = await this.embeddings.embed([query]);
     const chunks = await this.load(projectId);
@@ -241,7 +291,8 @@ export class KnowledgeService {
     const scored: KnowledgeHit[] = [];
     for (const chunk of chunks) {
       let score = 0;
-      for (let i = 0; i < queryVector.length; i++) score += queryVector[i] * chunk.vector[i];
+      for (let i = 0; i < queryVector.length; i++)
+        score += queryVector[i] * chunk.vector[i];
       if (score >= minScore) {
         scored.push({
           taskId: chunk.taskId,

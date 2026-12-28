@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ChatPromptTemplate } from '@langchain/core/prompts';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
@@ -26,13 +22,19 @@ const PlanSchema = z.object({
   tasks: z
     .array(
       z.object({
-        title: z.string().describe('Short, actionable task title (max ~80 chars).'),
-        description: z.string().describe('1-3 sentences: what done looks like.'),
+        title: z
+          .string()
+          .describe('Short, actionable task title (max ~80 chars).'),
+        description: z
+          .string()
+          .describe('1-3 sentences: what done looks like.'),
         priority: z.enum(TASK_PRIORITIES),
         stageId: z
           .number()
           .int()
-          .describe('The id of the stage this task belongs in. Must come from the board list.'),
+          .describe(
+            'The id of the stage this task belongs in. Must come from the board list.',
+          ),
       }),
     )
     .min(1)
@@ -83,18 +85,29 @@ export class AiService {
         stages: {
           orderBy: { position: 'asc' },
           include: {
-            tasks: { orderBy: { position: 'asc' }, take: 15, select: { title: true } },
+            tasks: {
+              orderBy: { position: 'asc' },
+              take: 15,
+              select: { title: true },
+            },
           },
         },
       },
     });
 
-    const stages = new Map<number, { stageTitle: string; sectionTitle: string }>();
+    const stages = new Map<
+      number,
+      { stageTitle: string; sectionTitle: string }
+    >();
     const lines: string[] = [];
     for (const section of sections) {
       for (const stage of section.stages) {
-        stages.set(stage.id, { stageTitle: stage.title, sectionTitle: section.title });
-        const existing = stage.tasks.map((t) => t.title).join('; ') || '(empty)';
+        stages.set(stage.id, {
+          stageTitle: stage.title,
+          sectionTitle: section.title,
+        });
+        const existing =
+          stage.tasks.map((t) => t.title).join('; ') || '(empty)';
         lines.push(
           `- stageId ${stage.id}: section "${section.title}" / stage "${stage.title}" - existing tasks: ${existing}`,
         );
@@ -114,21 +127,29 @@ export class AiService {
 
     const board = await this.loadBoard(projectId);
     if (board.stages.size === 0) {
-      throw new BadRequestException('Add a section and a stage to the board first.');
+      throw new BadRequestException(
+        'Add a section and a stage to the board first.',
+      );
     }
 
     // LEARNING NOTE - a "chain": prompt -> model -> (schema-checked output).
     // `.pipe()` connects LangChain "runnables"; each step's output feeds the next.
-    const model = createChatModel({ maxTokens: 6000 }).withStructuredOutput(PlanSchema, {
-      // Use Claude's native JSON-schema mode (not forced tool calls, which newer models reject).
-      method: 'jsonSchema',
-    });
+    const model = createChatModel({ maxTokens: 6000 }).withStructuredOutput(
+      PlanSchema,
+      {
+        // Use Gemini's native JSON-schema mode rather than a forced tool call.
+        method: 'jsonSchema',
+      },
+    );
     const chain = prompt.pipe(model);
 
     let plan: z.infer<typeof PlanSchema>;
     const tracker = new UsageTracker();
     try {
-      plan = await chain.invoke({ board: board.text, goal }, { callbacks: [tracker] });
+      plan = await chain.invoke(
+        { board: board.text, goal },
+        { callbacks: [tracker] },
+      );
     } catch (error) {
       this.logger.error(`planTasks failed: ${(error as Error).message}`);
       throw toAiException(error);
@@ -139,9 +160,16 @@ export class AiService {
     // Never trust model output blindly: fix or drop anything that doesn't match reality.
     const firstStageId = board.stages.keys().next().value as number;
     const tasks = plan.tasks.map((task) => {
-      const stageId = board.stages.has(task.stageId) ? task.stageId : firstStageId;
+      const stageId = board.stages.has(task.stageId)
+        ? task.stageId
+        : firstStageId;
       const meta = board.stages.get(stageId)!;
-      return { ...task, stageId, stageTitle: meta.stageTitle, sectionTitle: meta.sectionTitle };
+      return {
+        ...task,
+        stageId,
+        stageTitle: meta.stageTitle,
+        sectionTitle: meta.sectionTitle,
+      };
     });
 
     return { summary: plan.summary, tasks };
@@ -153,7 +181,9 @@ export class AiService {
     const board = await this.loadBoard(projectId);
 
     if (tasks.some((t) => !board.stages.has(t.stageId))) {
-      throw new BadRequestException('One or more stages do not belong to this project.');
+      throw new BadRequestException(
+        'One or more stages do not belong to this project.',
+      );
     }
 
     const created: { id: number; title: string }[] = [];
@@ -165,7 +195,11 @@ export class AiService {
         userId,
       );
       if (task.priority && task.priority !== 'none') {
-        await this.taskService.update(row.id, { priority: task.priority }, userId);
+        await this.taskService.update(
+          row.id,
+          { priority: task.priority },
+          userId,
+        );
       }
       created.push({ id: row.id, title: row.title });
     }

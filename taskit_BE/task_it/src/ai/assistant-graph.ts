@@ -63,7 +63,11 @@ How to work:
 - Be concise.`;
 }
 
-const emptySnapshot: ProjectSnapshot = { stages: new Map(), tasks: [], members: [] };
+const emptySnapshot: ProjectSnapshot = {
+  stages: new Map(),
+  tasks: [],
+  members: [],
+};
 
 // Keep the model's context bounded: the thread remembers everything, the model sees the tail.
 const MAX_CONTEXT_MESSAGES = 40;
@@ -91,7 +95,11 @@ function toolMessage(
  * the scope rule, and the daily token budget caps whatever slips through.
  */
 const GuardSchema = z.object({
-  inScope: z.boolean().describe('true if the message is about this project or continues the conversation'),
+  inScope: z
+    .boolean()
+    .describe(
+      'true if the message is about this project or continues the conversation',
+    ),
 });
 
 export const OFF_TOPIC_REPLY =
@@ -128,12 +136,18 @@ export function buildAssistantGraph(deps: GraphDeps) {
   // The model only needs the tool DEFINITIONS here, so an empty snapshot is enough.
   const modelTools = [...readToolsFor(emptySnapshot), ...buildWriteTools()];
 
-  // NODE 1: ask Claude what to do next.
   // NODE 0: cheap scope check. Off-topic messages end here with a fixed reply.
-  async function guard(state: typeof MessagesAnnotation.State, config?: RunnableConfig) {
+  async function guard(
+    state: typeof MessagesAnnotation.State,
+    config?: RunnableConfig,
+  ) {
     const messages = state.messages;
-    const lastHuman = [...messages].reverse().find((m) => m instanceof HumanMessage);
-    const previousAi = [...messages].reverse().find((m) => m instanceof AIMessage) as AIMessage | undefined;
+    const lastHuman = [...messages]
+      .reverse()
+      .find((m) => m instanceof HumanMessage);
+    const previousAi = [...messages]
+      .reverse()
+      .find((m) => m instanceof AIMessage);
     const brief = await deps.projectBrief();
 
     const verdict = await createGuardModel()
@@ -149,21 +163,28 @@ ${brief}
 ${(previousAi?.text ?? '').slice(0, 300)}
 </previous_assistant_message>
 <user_message>
-${String(lastHuman?.content ?? '').slice(0, 1500)}
+${(lastHuman?.text ?? '').slice(0, 1500)}
 </user_message>`,
           ),
         ],
         config,
       );
 
-    return verdict.inScope ? {} : { messages: [new AIMessage(OFF_TOPIC_REPLY)] };
+    return verdict.inScope
+      ? {}
+      : { messages: [new AIMessage(OFF_TOPIC_REPLY)] };
   }
 
   const afterGuard = (state: typeof MessagesAnnotation.State) =>
-    state.messages[state.messages.length - 1] instanceof AIMessage ? END : 'agent';
+    state.messages[state.messages.length - 1] instanceof AIMessage
+      ? END
+      : 'agent';
 
-  // NODE 1: ask Claude what to do next.
-  async function agent(state: typeof MessagesAnnotation.State, config?: RunnableConfig) {
+  // NODE 1: ask the model what to do next.
+  async function agent(
+    state: typeof MessagesAnnotation.State,
+    config?: RunnableConfig,
+  ) {
     const model = createChatModel({ maxTokens: 3000 }).bindTools(modelTools);
     const recent = await trimMessages(state.messages, {
       maxTokens: MAX_CONTEXT_MESSAGES,
@@ -172,7 +193,10 @@ ${String(lastHuman?.content ?? '').slice(0, 1500)}
       startOn: 'human', // never start the window in the middle of a tool exchange
       allowPartial: false,
     });
-    const reply = await model.invoke([new SystemMessage(systemPrompt()), ...recent], config);
+    const reply = await model.invoke(
+      [new SystemMessage(systemPrompt()), ...recent],
+      config,
+    );
     return { messages: [reply] };
   }
 
@@ -185,7 +209,9 @@ ${String(lastHuman?.content ?? '').slice(0, 1500)}
   function route(state: typeof MessagesAnnotation.State) {
     const calls = lastToolCalls(state);
     if (calls.length === 0) return END; // plain answer: finished
-    return calls.some((c) => WRITE_TOOL_NAMES.has(c.name)) ? 'approval' : 'read_tools';
+    return calls.some((c) => WRITE_TOOL_NAMES.has(c.name))
+      ? 'approval'
+      : 'read_tools';
   }
 
   async function runRead(
@@ -193,12 +219,17 @@ ${String(lastHuman?.content ?? '').slice(0, 1500)}
     call: { id?: string; name: string; args: Record<string, unknown> },
   ) {
     const selected = tools.get(call.name);
-    if (!selected) return toolMessage(call.id, `Unknown tool ${call.name}`, 'error');
+    if (!selected)
+      return toolMessage(call.id, `Unknown tool ${call.name}`, 'error');
     try {
       const out = await selected.invoke(call.args);
       return toolMessage(call.id, String(out), 'read');
     } catch (error) {
-      return toolMessage(call.id, `Error: ${(error as Error).message}`, 'error');
+      return toolMessage(
+        call.id,
+        `Error: ${(error as Error).message}`,
+        'error',
+      );
     }
   }
 
@@ -206,7 +237,9 @@ ${String(lastHuman?.content ?? '').slice(0, 1500)}
   async function readTools(state: typeof MessagesAnnotation.State) {
     const snapshot = await deps.loadSnapshot();
     const tools = new Map(readToolsFor(snapshot).map((t) => [t.name, t]));
-    const results = await Promise.all(lastToolCalls(state).map((c) => runRead(tools, c)));
+    const results = await Promise.all(
+      lastToolCalls(state).map((c) => runRead(tools, c)),
+    );
     return { messages: results };
   }
 
@@ -229,13 +262,27 @@ ${String(lastHuman?.content ?? '').slice(0, 1500)}
       }
       const parsed = ActionSchema.safeParse({ type: call.name, ...call.args });
       if (!parsed.success) {
-        outcome.set(id, toolMessage(id, `Invalid arguments: ${parsed.error.message}`, 'error'));
+        outcome.set(
+          id,
+          toolMessage(
+            id,
+            `Invalid arguments: ${parsed.error.message}`,
+            'error',
+          ),
+        );
         continue;
       }
       try {
-        proposals.push({ id, summary: describeAction(snapshot, parsed.data), action: parsed.data });
+        proposals.push({
+          id,
+          summary: describeAction(snapshot, parsed.data),
+          action: parsed.data,
+        });
       } catch (error) {
-        outcome.set(id, toolMessage(id, `Error: ${(error as Error).message}`, 'error'));
+        outcome.set(
+          id,
+          toolMessage(id, `Error: ${(error as Error).message}`, 'error'),
+        );
       }
     }
 
@@ -243,19 +290,32 @@ ${String(lastHuman?.content ?? '').slice(0, 1500)}
     //    It continues when the caller resumes with { approvedIds }. Only ids come back from
     //    the client: the actions themselves are taken from the saved state, never from the browser.
     if (proposals.length > 0) {
-      const decision = interrupt({ proposals }) as { approvedIds?: string[] };
+      const decision = interrupt({ proposals });
       const approved = new Set(decision?.approvedIds ?? []);
 
       // 3) Execute what was approved; tell the model what happened to everything else.
       for (const p of proposals) {
         if (!approved.has(p.id)) {
-          outcome.set(p.id, toolMessage(p.id, 'The user declined this change.', 'declined'));
+          outcome.set(
+            p.id,
+            toolMessage(p.id, 'The user declined this change.', 'declined'),
+          );
           continue;
         }
         try {
-          outcome.set(p.id, toolMessage(p.id, `Applied: ${await deps.runAction(p.action)}`, 'applied'));
+          outcome.set(
+            p.id,
+            toolMessage(
+              p.id,
+              `Applied: ${await deps.runAction(p.action)}`,
+              'applied',
+            ),
+          );
         } catch (error) {
-          outcome.set(p.id, toolMessage(p.id, `Failed: ${(error as Error).message}`, 'error'));
+          outcome.set(
+            p.id,
+            toolMessage(p.id, `Failed: ${(error as Error).message}`, 'error'),
+          );
         }
       }
     }

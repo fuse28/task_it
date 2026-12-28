@@ -4,7 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
  * LEARNING NOTE - embeddings.
  * An embedding model maps text to a list of numbers (here 384) so that texts with similar
  * MEANING end up close together, even with no shared words ("authentication" ~ "login").
- * Claude does not provide embeddings, so we run a small open model locally, in this Node
+ * Embeddings do not use the chat provider: we run a small open model locally, in this Node
  * process, for free. To use a hosted provider (e.g. Voyage AI) later, only this class changes.
  *
  * The vectors are L2-normalised, so cosine similarity is just a dot product.
@@ -31,7 +31,11 @@ export class EmbeddingsService {
         this.logger.log(`Loading embedding model ${EMBEDDING_MODEL}...`);
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { pipeline } = require('@huggingface/transformers');
-        const extractor = await pipeline('feature-extraction', EMBEDDING_MODEL, { dtype: 'q8' });
+        const extractor = await pipeline(
+          'feature-extraction',
+          EMBEDDING_MODEL,
+          { dtype: 'q8' },
+        );
         this.logger.log('Embedding model ready.');
         return extractor as Extractor;
       })().catch((error) => {

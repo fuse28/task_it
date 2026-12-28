@@ -1,6 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
+/**
+ * Every "can this user touch X?" check. Each one finds the project that X belongs to, checks
+ * that the user is on that project's team, and returns the project id.
+ * A missing item and someone else's item both answer 404, so ids cannot be probed.
+ */
 @Injectable()
 export class ProjectAccessService {
   constructor(private prisma: PrismaService) {}
@@ -10,9 +19,8 @@ export class ProjectAccessService {
       where: { id: projectId, team: { some: { id: userId } } },
       select: { id: true },
     });
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    if (!project) throw new NotFoundException('Project not found');
+    return projectId;
   }
 
   async assertSectionMember(userId: number, sectionId: number) {
@@ -20,10 +28,7 @@ export class ProjectAccessService {
       where: { id: sectionId },
       select: { projectId: true },
     });
-    if (!section) {
-      throw new NotFoundException('Section not found');
-    }
-    await this.assertProjectMember(userId, section.projectId);
+    return this.check(userId, section?.projectId, 'Section');
   }
 
   async assertStageMember(userId: number, stageId: number) {
@@ -31,32 +36,17 @@ export class ProjectAccessService {
       where: { id: stageId },
       select: { section: { select: { projectId: true } } },
     });
-    if (!stage) {
-      throw new NotFoundException('Stage not found');
-    }
-    await this.assertProjectMember(userId, stage.section.projectId);
+    return this.check(userId, stage?.section.projectId, 'Stage');
   }
 
   async assertTaskMember(userId: number, taskId: number) {
     const task = await this.prisma.task.findUnique({
       where: { id: taskId },
-      select: { stage: { select: { section: { select: { projectId: true } } } } },
+      select: {
+        stage: { select: { section: { select: { projectId: true } } } },
+      },
     });
-    if (!task) {
-      throw new NotFoundException('Task not found');
-    }
-    await this.assertProjectMember(userId, task.stage.section.projectId);
-  }
-
-  async assertCommentTaskMember(userId: number, commentId: number) {
-    const comment = await this.prisma.comment.findUnique({
-      where: { id: commentId },
-      select: { taskId: true },
-    });
-    if (!comment) {
-      throw new NotFoundException('Comment not found');
-    }
-    await this.assertTaskMember(userId, comment.taskId);
+    return this.check(userId, task?.stage.section.projectId, 'Task');
   }
 
   async assertFlowDiagramMember(userId: number, flowDiagramId: number) {
@@ -64,10 +54,7 @@ export class ProjectAccessService {
       where: { id: flowDiagramId },
       select: { projectId: true },
     });
-    if (!diagram) {
-      throw new NotFoundException('Flow diagram not found');
-    }
-    await this.assertProjectMember(userId, diagram.projectId);
+    return this.check(userId, diagram?.projectId, 'Flow diagram');
   }
 
   async assertDrawingMember(userId: number, drawingId: number) {
@@ -75,9 +62,30 @@ export class ProjectAccessService {
       where: { id: drawingId },
       select: { projectId: true },
     });
-    if (!drawing) {
-      throw new NotFoundException('Drawing not found');
+    return this.check(userId, drawing?.projectId, 'Drawing');
+  }
+
+  /** Assignees and @mentions must be people on the project, not any account in the system. */
+  async assertAllMembers(projectId: number, userIds: number[]) {
+    const unique = [...new Set(userIds)];
+    if (unique.length === 0) return;
+    const found = await this.prisma.user.count({
+      where: { id: { in: unique }, projects: { some: { id: projectId } } },
+    });
+    if (found !== unique.length) {
+      throw new BadRequestException(
+        'Only project members can be assigned or mentioned',
+      );
     }
-    await this.assertProjectMember(userId, drawing.projectId);
+  }
+
+  private async check(
+    userId: number,
+    projectId: number | undefined,
+    label: string,
+  ) {
+    if (projectId === undefined)
+      throw new NotFoundException(`${label} not found`);
+    return this.assertProjectMember(userId, projectId);
   }
 }

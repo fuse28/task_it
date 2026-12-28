@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { userSelect } from '../../common/selects';
 import { ProjectAccessService } from '../project-access.service';
-import { UpdateTitleDto } from './section.dto';
+import { UpdateTitleDto } from '../../common/dto';
 
 @Injectable()
 export class SectionService {
@@ -21,7 +22,7 @@ export class SectionService {
           include: {
             tasks: {
               orderBy: { position: 'asc' },
-              include: { assignees: { select: { id: true, name: true, email: true } } },
+              include: { assignees: { select: userSelect } },
             },
           },
         },
@@ -69,7 +70,10 @@ export class SectionService {
       ordered.splice(Math.min(position, ordered.length), 0, id);
       await Promise.all(
         ordered.map((sectionId, i) =>
-          tx.section.update({ where: { id: sectionId }, data: { position: i } }),
+          tx.section.update({
+            where: { id: sectionId },
+            data: { position: i },
+          }),
         ),
       );
       return { id, position: ordered.indexOf(id) };

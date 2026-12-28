@@ -1,16 +1,37 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  createSection,
+  createStage,
+  createTask,
   deleteSection,
   deleteStage,
   deleteTask,
   moveSection,
   moveStage,
+  updateStage,
 } from "../tasks/service/task.service";
 
-/** Structure edits (delete / reorder) for the board. Each one refreshes the board data. */
+/** Every board structure edit (create, rename, delete, reorder). Each one refreshes the board data. */
 export function useBoardMutations(projectId: number) {
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: ["sections", projectId] });
+
+  const addSection = useMutation({
+    mutationFn: (title: string) => createSection(projectId, title),
+    onSuccess: refresh,
+  });
+  const addStage = useMutation({
+    mutationFn: ({ sectionId, title }: { sectionId: number; title: string }) => createStage(sectionId, title),
+    onSuccess: refresh,
+  });
+  const renameStage = useMutation({
+    mutationFn: ({ stageId, title }: { stageId: number; title: string }) => updateStage(stageId, title),
+    onSuccess: refresh,
+  });
+  const addTask = useMutation({
+    mutationFn: ({ stageId, title }: { stageId: number; title: string }) => createTask(stageId, title),
+    onSuccess: refresh,
+  });
 
   const removeTask = useMutation({ mutationFn: deleteTask, onSuccess: refresh });
   const removeStage = useMutation({ mutationFn: deleteStage, onSuccess: refresh });
@@ -60,5 +81,15 @@ export function useBoardMutations(projectId: number) {
     onSettled: refresh,
   });
 
-  return { removeTask, removeStage, removeSection, reorderStage, reorderSection };
+  return {
+    addSection,
+    addStage,
+    renameStage,
+    addTask,
+    removeTask,
+    removeStage,
+    removeSection,
+    reorderStage,
+    reorderSection,
+  };
 }

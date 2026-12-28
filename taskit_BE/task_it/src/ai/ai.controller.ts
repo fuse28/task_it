@@ -4,9 +4,10 @@ import {
   Param,
   ParseIntPipe,
   Post,
-  Request,
   UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '../common/current-user.decorator';
+import type { AuthUser } from '../common/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AiService } from './ai.service';
 import { ApplyPlanDto, ChatDto, PlanTasksDto, ResumeDto } from './ai.dto';
@@ -25,9 +26,9 @@ export class AiController {
   chat(
     @Param('projectId', ParseIntPipe) projectId: number,
     @Body() dto: ChatDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.assistant.chat(projectId, req.user.id, dto.message, dto.threadId);
+    return this.assistant.chat(projectId, user.id, dto.message, dto.threadId);
   }
 
   // Answer a paused run: approve some proposals (the rest are declined) and continue.
@@ -35,26 +36,31 @@ export class AiController {
   resume(
     @Param('projectId', ParseIntPipe) projectId: number,
     @Body() dto: ResumeDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.assistant.resume(projectId, req.user.id, dto.threadId, dto.approvedIds);
+    return this.assistant.resume(
+      projectId,
+      user.id,
+      dto.threadId,
+      dto.approvedIds,
+    );
   }
 
   @Post('projects/:projectId/plan-tasks')
   planTasks(
     @Param('projectId', ParseIntPipe) projectId: number,
     @Body() dto: PlanTasksDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.aiService.planTasks(projectId, dto.goal, req.user.id);
+    return this.aiService.planTasks(projectId, dto.goal, user.id);
   }
 
   @Post('projects/:projectId/apply-plan')
   applyPlan(
     @Param('projectId', ParseIntPipe) projectId: number,
     @Body() dto: ApplyPlanDto,
-    @Request() req,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.aiService.applyPlan(projectId, dto.tasks, req.user.id);
+    return this.aiService.applyPlan(projectId, dto.tasks, user.id);
   }
 }
