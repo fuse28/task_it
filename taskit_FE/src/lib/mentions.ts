@@ -44,3 +44,8 @@ export function splitMentionSegments(content: string): MentionSegment[] {
 
   return segments;
 }
+
+/** Comment text with mentions shown as "@Name", for one-line previews. */
+export function mentionsAsText(content: string): string {
+  return content.replace(MENTION_RE, "@$1");
+}

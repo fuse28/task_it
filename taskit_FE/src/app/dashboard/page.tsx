@@ -7,7 +7,7 @@ import { StatCard } from "@/components/StatCard";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton, Skeletons } from "@/components/ui/skeleton";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { cn, projectPath } from "@/lib/utils";
@@ -23,6 +23,8 @@ import {
   ListTodoIcon,
   MessageSquareIcon,
 } from "lucide-react";
+import { displayName, timeAgo } from "@/lib/format";
+import { mentionsAsText } from "@/lib/mentions";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -38,16 +40,6 @@ const PRIORITY_DOT: Record<string, string> = {
   high: "bg-orange-500",
   urgent: "bg-destructive",
 };
-
-function timeAgo(iso: string) {
-  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  return days < 7 ? `${days}d ago` : new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
 
 export default function Dashboard() {
   const isAuthenticated = useRequireAuth();
@@ -82,7 +74,7 @@ export default function Dashboard() {
 
         <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           {isLoading || !stats ? (
-            Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[110px] rounded-2xl sm:h-[96px]" />)
+            <Skeletons count={4} className="h-[110px] rounded-2xl sm:h-[96px]" />
           ) : (
             <>
               <StatCard label="Open tasks" value={stats.assignedOpen} icon={ListTodoIcon} tone="primary" hint="Assigned to you" />
@@ -113,9 +105,7 @@ export default function Dashboard() {
             <CardContent className="p-2">
               {isLoading ? (
                 <div className="space-y-2 p-4">
-                  {Array.from({ length: 4 }).map((_, i) => (
-                    <Skeleton key={i} className="h-12 w-full" />
-                  ))}
+                  <Skeletons count={4} className="h-12 w-full" />
                 </div>
               ) : !data || data.myTasks.length === 0 ? (
                 <EmptyState
@@ -238,7 +228,7 @@ export default function Dashboard() {
             ) : (
               <ul className="space-y-5">
                 {data.recentComments.map((comment) => {
-                  const who = comment.author.name || comment.author.email;
+                  const who = displayName(comment.author);
                   return (
                     <li key={comment.id} className="flex gap-3">
                       <div
@@ -254,7 +244,7 @@ export default function Dashboard() {
                           <span className="font-medium">{comment.taskTitle}</span>
                         </p>
                         <p className="mt-1 line-clamp-2 rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-                          {comment.content}
+                          {mentionsAsText(comment.content)}
                         </p>
                         <p className="mt-1.5 text-xs text-muted-foreground">
                           {comment.projectName} · {timeAgo(comment.createdAt)}

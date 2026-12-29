@@ -11,6 +11,7 @@ import {
 import SortableTaskCard from "./SortableTaskCard";
 import { InlineEditableText } from "@/components/InlineEditableText";
 import type { TaskSummary } from "../types";
+import { InlineAddForm } from "@/components/InlineAddForm";
 
 interface Stage {
   id: number;
@@ -41,15 +42,6 @@ export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameSta
   } = useSortable({ id: `stage-${stage.id}`, data: { type: "stage", stageId: stage.id } });
   const taskIsOver = isOver && active?.data.current?.type === "task";
   const [adding, setAdding] = useState(false);
-  const [title, setTitle] = useState("");
-
-  function submit() {
-    if (title.trim()) {
-      onAddTask(stage.id, title.trim());
-      setTitle("");
-      setAdding(false);
-    }
-  }
 
   return (
     <div
@@ -106,33 +98,12 @@ export default function StageColumn({ stage, onAddTask, onTaskClick, onRenameSta
       </SortableContext>
 
       {adding ? (
-        <div className="mt-1 flex flex-col gap-1">
-          <input
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") submit();
-              if (e.key === "Escape") { setAdding(false); setTitle(""); }
-            }}
-            placeholder="Task name..."
-            className="rounded border border-input bg-background px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-ring"
-          />
-          <div className="flex gap-2">
-            <button
-              onClick={submit}
-              className="rounded bg-primary px-3 py-1 text-xs text-primary-foreground hover:bg-primary/90"
-            >
-              Add
-            </button>
-            <button
-              onClick={() => { setAdding(false); setTitle(""); }}
-              className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+        <InlineAddForm
+          className="mt-1"
+          placeholder="Task name..."
+          onAdd={(title) => { onAddTask(stage.id, title); setAdding(false); }}
+          onCancel={() => setAdding(false)}
+        />
       ) : (
         <button
           onClick={() => setAdding(true)}

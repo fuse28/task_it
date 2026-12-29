@@ -14,9 +14,11 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { useRouter } from "next/navigation";
-import { projectPath } from "@/lib/utils";
+import { useOpenWithFeedback } from "@/hooks/useOpenWithFeedback";
+import { OpeningOverlay, openingCardClass } from "@/components/OpeningOverlay";
+import { cn, projectPath } from "@/lib/utils";
 import { gradientFor, initialsOf } from "@/lib/visual";
+import { formatDate } from "@/lib/format";
 
 interface Member {
   id: string;
@@ -33,23 +35,29 @@ interface Project {
 }
 
 function ProjectList({ projectListData }: { projectListData: Project[] }) {
-  const router = useRouter();
   const { mutateAsync: deleteProject } = useDeleteProject();
   const { refetch } = useAllProjects();
   const handleDeleteProject = async (projectId: number) => {
     await deleteProject(projectId);
     refetch();
   };
-  const handleNavigate = (project: { id: number; name: string }) => router.push(projectPath(project));
+  const opener = useOpenWithFeedback();
 
   return (
     <>
-      {projectListData.map((project, index) => (
+      {projectListData.map((project, index) => {
+        const openState = opener.stateOf(project.id);
+        return (
         <Card
           key={project.id}
+          aria-busy={openState === "opening"}
           style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
-          className="animate-fade-up group relative gap-0 overflow-hidden py-0 transition-all duration-200 hover:-translate-y-1 hover:shadow-lift"
+          className={cn(
+            "animate-fade-up group relative gap-0 overflow-hidden py-0 transition-all duration-200 hover:-translate-y-1 hover:shadow-lift",
+            openingCardClass(openState)
+          )}
         >
+          {openState === "opening" && <OpeningOverlay name={project.name} />}
           {/* Cover */}
           <div className="relative h-24" style={{ backgroundImage: gradientFor(project.name) }}>
             <div className="bg-dots pointer-events-none absolute inset-0 opacity-40 [--foreground:white]" />
@@ -95,7 +103,9 @@ function ProjectList({ projectListData }: { projectListData: Project[] }) {
               {/* The title button stretches over the whole card (after:inset-0), so the card is one big click target. */}
               <button
                 type="button"
-                onClick={() => handleNavigate(project)}
+                onClick={() => opener.open(project.id, projectPath(project))}
+                // Start loading the page as soon as the pointer is on the card (production builds).
+                onMouseEnter={() => opener.prefetch(projectPath(project))}
                 className="flex w-full items-center justify-between gap-2 text-left text-lg font-semibold tracking-tight text-foreground outline-none after:absolute after:inset-0 after:z-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:rounded-2xl"
               >
                 <span className="truncate">{project.name}</span>
@@ -110,16 +120,13 @@ function ProjectList({ projectListData }: { projectListData: Project[] }) {
               <AvatarStack people={project.team} />
               <span className="text-xs text-muted-foreground">
                 Created{" "}
-                {new Date(project.createdAt).toLocaleDateString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                })}
+                {formatDate(project.createdAt)}
               </span>
             </div>
           </div>
         </Card>
-      ))}
+        );
+      })}
     </>
   );
 }

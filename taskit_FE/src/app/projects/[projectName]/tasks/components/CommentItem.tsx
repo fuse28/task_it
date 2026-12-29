@@ -5,6 +5,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { splitMentionSegments } from "@/lib/mentions";
 import { CommentComposer } from "./CommentComposer";
 import type { TaskComment, TeamMember } from "../types";
+import { displayName, formatDateTime } from "@/lib/format";
 
 interface CommentItemProps {
   comment: TaskComment;
@@ -28,8 +29,8 @@ export function CommentItem({
   const [editing, setEditing] = useState(false);
   const isOwn = comment.author.id === currentUserId;
   const isEdited = comment.updatedAt !== comment.createdAt;
-  const displayName = comment.author.name || comment.author.email;
-  const initials = displayName[0]?.toUpperCase();
+  const authorName = displayName(comment.author);
+  const initials = authorName[0]?.toUpperCase();
 
   if (editing) {
     return (
@@ -61,10 +62,10 @@ export function CommentItem({
       </Avatar>
       <div className="flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium text-foreground">{displayName}</span>
+          <span className="text-sm font-medium text-foreground">{authorName}</span>
           <span className="text-xs text-muted-foreground">
-            {new Date(comment.createdAt).toLocaleString()}
-            {isEdited && ` · edited ${new Date(comment.updatedAt).toLocaleString()}`}
+            {formatDateTime(comment.createdAt)}
+            {isEdited && ` · edited ${formatDateTime(comment.updatedAt)}`}
           </span>
         </div>
         <p className="mt-0.5 whitespace-pre-wrap text-sm text-foreground">

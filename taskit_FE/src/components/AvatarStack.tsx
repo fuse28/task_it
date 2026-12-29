@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { gradientFor, initialsOf } from "@/lib/visual";
+import { displayName } from "@/lib/format";
 
 interface Person {
   id: string | number;
@@ -28,14 +29,14 @@ export function AvatarStack({
       {shown.map((p) => (
         <div
           key={p.id}
-          title={p.name || p.email}
+          title={displayName(p)}
           className={cn(
             "flex shrink-0 items-center justify-center rounded-full font-semibold text-white ring-2 ring-card",
             dim
           )}
           style={{ backgroundImage: gradientFor(p.email) }}
         >
-          {initialsOf(p.name || p.email)}
+          {initialsOf(displayName(p))}
         </div>
       ))}
       {extra > 0 && (

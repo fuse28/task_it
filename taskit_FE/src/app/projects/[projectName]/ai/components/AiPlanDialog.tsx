@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Loader2Icon, SparklesIcon } from "lucide-react";
+import { SparklesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,6 +18,7 @@ import { priorityMeta } from "../../tasks/taskMeta";
 import { useApplyPlan, usePlanTasks } from "../hooks/useAi";
 import type { TaskPlan } from "../service/ai.service";
 import { notifyError } from "@/lib/notify";
+import { Spinner } from "@/components/ui/spinner";
 
 export function AiPlanDialog({ projectId }: { projectId: number }) {
   const [open, setOpen] = useState(false);
@@ -102,7 +103,7 @@ export function AiPlanDialog({ projectId }: { projectId: number }) {
             <Button type="submit" disabled={planMutation.isPending || !goal.trim()}>
               {planMutation.isPending ? (
                 <>
-                  <Loader2Icon className="size-4 animate-spin" /> Thinking…
+                  <Spinner /> Thinking…
                 </>
               ) : (
                 <>

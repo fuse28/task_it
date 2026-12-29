@@ -5,7 +5,7 @@ import MainLayout from "../../components/MainLayout";
 import CreateProjectModal from "@/common/Modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeletons } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
@@ -58,9 +58,7 @@ export default function ProjectsPage() {
 
         {isLoading ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="h-60 rounded-2xl" />
-            ))}
+            <Skeletons count={3} className="h-60 rounded-2xl" />
           </div>
         ) : isError ? (
           <ErrorState error={error} onRetry={() => refetch()} retrying={isRefetching} />

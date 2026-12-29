@@ -11,3 +11,16 @@ function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 export { Skeleton }
+
+/** `count` identical skeletons, e.g. placeholder cards in a grid. Wrap in the layout you need. */
+function Skeletons({ count, className }: { count: number; className?: string }) {
+  return (
+    <>
+      {Array.from({ length: count }).map((_, i) => (
+        <Skeleton key={i} className={className} />
+      ))}
+    </>
+  )
+}
+
+export { Skeletons }

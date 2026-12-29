@@ -25,11 +25,12 @@ import StageColumn from "./StageColumn";
 import { TaskDetailModal } from "./TaskDetailModal";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeletons } from "@/components/ui/skeleton";
 import { LayoutGridIcon } from "lucide-react";
 import { useSections } from "../../hooks/useSection";
 import type { TeamMember, TaskSummary } from "../types";
 import { notifyError } from "@/lib/notify";
+import { InlineAddForm } from "@/components/InlineAddForm";
 
 interface Stage {
   id: number;
@@ -95,7 +96,6 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
 
   const [activeSectionId, setActiveSectionId] = useState<number | null>(null);
   const [addingStage, setAddingStage] = useState(false);
-  const [stageTitle, setStageTitle] = useState("");
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
 
   // Local copy of tasks per stage so cards move live while dragging.
@@ -287,15 +287,13 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
     setItems(itemsFromSection());
   }
 
-  function submitStage() {
-    if (stageTitle.trim() && activeSectionId) {
-      createStage.mutate(
-        { sectionId: activeSectionId, title: stageTitle.trim() },
-        { onError: (error) => notifyError(error, "Failed to create stage") }
-      );
-      setStageTitle("");
-      setAddingStage(false);
-    }
+  function handleAddStage(title: string) {
+    if (!activeSectionId) return;
+    createStage.mutate(
+      { sectionId: activeSectionId, title },
+      { onError: (error) => notifyError(error, "Failed to create stage") }
+    );
+    setAddingStage(false);
   }
 
   function handleAddTask(stageId: number, title: string) {
@@ -321,9 +319,7 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
   if (isLoading) {
     return (
       <div className="flex gap-4 overflow-hidden">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-72 w-72 shrink-0 rounded-2xl" />
-        ))}
+        <Skeletons count={3} className="h-72 w-72 shrink-0 rounded-2xl" />
       </div>
     );
   }
@@ -377,33 +373,12 @@ export default function Board({ projectId, team }: { projectId: number; team: Te
           </SortableContext>
 
           {addingStage ? (
-            <div className="flex w-72 shrink-0 flex-col gap-2 rounded-2xl border border-border/70 bg-muted/50 p-3">
-              <input
-                autoFocus
-                value={stageTitle}
-                onChange={(e) => setStageTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") submitStage();
-                  if (e.key === "Escape") { setAddingStage(false); setStageTitle(""); }
-                }}
-                placeholder="Stage name..."
-                className="rounded border border-input bg-background px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-ring"
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={submitStage}
-                  className="rounded bg-primary px-3 py-1 text-xs text-primary-foreground hover:bg-primary/90"
-                >
-                  Add
-                </button>
-                <button
-                  onClick={() => { setAddingStage(false); setStageTitle(""); }}
-                  className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
+            <InlineAddForm
+              className="w-72 shrink-0 rounded-2xl border border-border/70 bg-muted/50 p-3"
+              placeholder="Stage name..."
+              onAdd={handleAddStage}
+              onCancel={() => setAddingStage(false)}
+            />
           ) : (
             <button
               onClick={() => setAddingStage(true)}

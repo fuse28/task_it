@@ -5,19 +5,21 @@ import MainLayout from "@/components/MainLayout";
 import { ErrorState } from "@/components/ErrorState";
 import { getStatus } from "@/lib/errors";
 import { ProjectHeader } from "./components/ProjectHeader";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton, Skeletons } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/EmptyState";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useProject } from "../hooks/useProject";
 import Board from "./components/Board";
 import { FolderXIcon } from "lucide-react";
+import { BoardSkeleton } from "@/components/PageSkeletons";
 
 export default function TaskPage() {
   const isAuthenticated = useRequireAuth();
   const { projectName } = useParams<{ projectName: string }>();
   const { data: project, isLoading, isError, error, refetch, isRefetching } = useProject(projectName);
 
-  if (!isAuthenticated) return null;
+  // Keep showing the skeleton (not a blank page) while the sign-in check runs.
+  if (!isAuthenticated) return <BoardSkeleton />;
 
   return (
     <MainLayout>
@@ -42,9 +44,7 @@ export default function TaskPage() {
 
         {isLoading ? (
           <div className="flex gap-4">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="h-64 w-64 shrink-0 rounded-xl" />
-            ))}
+            <Skeletons count={3} className="h-64 w-64 shrink-0 rounded-xl" />
           </div>
         ) : isError && getStatus(error) !== 404 ? (
           <ErrorState error={error} onRetry={() => refetch()} retrying={isRefetching} />

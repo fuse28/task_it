@@ -1,9 +1,10 @@
 "use client";
 
-import { AlertTriangleIcon, Loader2Icon, RotateCcwIcon, ShieldAlertIcon, SearchXIcon, WifiOffIcon } from "lucide-react";
+import { AlertTriangleIcon, RotateCcwIcon, ShieldAlertIcon, SearchXIcon, WifiOffIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage, getStatus, isNetworkError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { Spinner } from "@/components/ui/spinner";
 
 interface ErrorStateProps {
   /** The failure itself. Used to pick the icon, title and message automatically. */
@@ -54,7 +55,7 @@ export function ErrorState({ error, title, message, onRetry, retrying, action, c
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
           {onRetry && (
             <Button onClick={onRetry} disabled={retrying} variant="outline">
-              {retrying ? <Loader2Icon className="size-4 animate-spin" /> : <RotateCcwIcon className="size-4" />}
+              {retrying ? <Spinner /> : <RotateCcwIcon className="size-4" />}
               Try again
             </Button>
           )}

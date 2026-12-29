@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { mentionToken, parseMentions } from "@/lib/mentions";
 import type { TeamMember } from "../types";
+import { displayName } from "@/lib/format";
 
 interface CommentComposerProps {
   team: TeamMember[];
@@ -32,7 +33,7 @@ export function CommentComposer({
   const filteredTeam = suggestion
     ? team
         .filter((member) =>
-          (member.name || member.email).toLowerCase().includes(suggestion.query.toLowerCase())
+          displayName(member).toLowerCase().includes(suggestion.query.toLowerCase())
         )
         .slice(0, 6)
     : [];
@@ -61,7 +62,7 @@ export function CommentComposer({
 
   function pickMention(member: TeamMember) {
     if (!suggestion) return;
-    const name = member.name || member.email;
+    const name = displayName(member);
     const cursor = textareaRef.current?.selectionStart ?? value.length;
     const before = value.slice(0, suggestion.start);
     const after = value.slice(cursor);
@@ -112,7 +113,7 @@ export function CommentComposer({
               onClick={() => pickMention(member)}
               className="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm text-popover-foreground hover:bg-accent hover:text-accent-foreground"
             >
-              {member.name || member.email}
+              {displayName(member)}
             </button>
           ))}
         </div>

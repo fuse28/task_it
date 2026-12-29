@@ -33,6 +33,7 @@ import { CommentComposer } from "./CommentComposer";
 import { CommentItem } from "./CommentItem";
 import type { TeamMember } from "../types";
 import { notifyError } from "@/lib/notify";
+import { displayName, formatDate } from "@/lib/format";
 
 interface TaskDetailModalProps {
   taskId: number | null;
@@ -53,11 +54,11 @@ export function TaskDetailModal({ taskId, projectId, team, onOpenChange }: TaskD
 
   const teamOptions: MultiSelectOption[] = team.map((member) => ({
     value: String(member.id),
-    label: member.name || member.email,
+    label: displayName(member),
   }));
   const assigneeValue: MultiSelectOption[] = (task?.assignees ?? []).map((member: TeamMember) => ({
     value: String(member.id),
-    label: member.name || member.email,
+    label: displayName(member),
   }));
 
   function saveTitle(next: string) {
@@ -292,7 +293,7 @@ export function TaskDetailModal({ taskId, projectId, team, onOpenChange }: TaskD
               <div className="mt-auto space-y-3 border-t border-border pt-4">
                 {task.createdAt && (
                   <p className="text-xs text-muted-foreground">
-                    Created {new Date(task.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                    Created {formatDate(task.createdAt)}
                   </p>
                 )}
                 <Button

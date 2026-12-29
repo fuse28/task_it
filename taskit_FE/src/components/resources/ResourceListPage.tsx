@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -11,12 +11,14 @@ import { EmptyState } from "@/components/EmptyState";
 import { ResourceCard } from "@/components/ResourceCard";
 import { ErrorState } from "@/components/ErrorState";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeletons } from "@/components/ui/skeleton";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
+import { useOpenWithFeedback } from "@/hooks/useOpenWithFeedback";
 import { useProject } from "@/app/projects/[projectName]/hooks/useProject";
 import { notifyError } from "@/lib/notify";
 import { CreateResourceModal } from "./CreateResourceModal";
 import type { ResourceKind } from "./resourceKinds";
+import { formatDate } from "@/lib/format";
 
 interface ResourceSummary {
   id: number;
@@ -31,13 +33,9 @@ interface ResourceListPageProps {
   useDelete: (projectId: number) => UseMutationResult<unknown, Error, number>;
 }
 
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-
 /** The list screen shared by whiteboards and flow diagrams. */
 export function ResourceListPage({ kind, useList, useCreate, useDelete }: ResourceListPageProps) {
   const isAuthenticated = useRequireAuth();
-  const router = useRouter();
   const { projectName } = useParams<{ projectName: string }>();
   const project = useProject(projectName);
   const projectId = project.data?.id ?? 0;
@@ -45,6 +43,8 @@ export function ResourceListPage({ kind, useList, useCreate, useDelete }: Resour
   const create = useCreate();
   const remove = useDelete(projectId);
   const [createOpen, setCreateOpen] = useState(false);
+  const opener = useOpenWithFeedback();
+  const hrefOf = (id: number) => `/projects/${projectName}/${kind.path}/${id}`;
 
   function handleDelete(id: number, name: string) {
     if (!window.confirm(`Delete "${name}"? This cannot be undone.`)) return;
@@ -75,9 +75,7 @@ export function ResourceListPage({ kind, useList, useCreate, useDelete }: Resour
           <ErrorState error={error} onRetry={() => (project.error ? project.refetch() : list.refetch())} />
         ) : isLoading ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="h-44 rounded-2xl" />
-            ))}
+            <Skeletons count={3} className="h-44 rounded-2xl" />
           </div>
         ) : items.length === 0 ? (
           <EmptyState
@@ -95,7 +93,9 @@ export function ResourceListPage({ kind, useList, useCreate, useDelete }: Resour
                 kind={kind.card}
                 title={item.name}
                 subtitle={`Updated ${formatDate(item.updatedAt)}`}
-                onOpen={() => router.push(`/projects/${projectName}/${kind.path}/${item.id}`)}
+                onOpen={() => opener.open(item.id, hrefOf(item.id))}
+                onPrefetch={() => opener.prefetch(hrefOf(item.id))}
+                openState={opener.stateOf(item.id)}
                 onDelete={() => handleDelete(item.id, item.name)}
               />
             ))}

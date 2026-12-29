@@ -4,6 +4,8 @@ import { ArrowUpRightIcon, Trash2Icon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { gradientFor } from "@/lib/visual";
+import { cn } from "@/lib/utils";
+import { OpeningOverlay, openingCardClass } from "@/components/OpeningOverlay";
 
 /** Little drawn previews so a card says what it holds before you open it. */
 function FlowPreview() {
@@ -36,21 +38,31 @@ export function ResourceCard({
   subtitle,
   kind,
   onOpen,
+  onPrefetch,
   onDelete,
+  openState = null,
   index = 0,
 }: {
   title: string;
   subtitle: string;
   kind: "flow" | "board";
   onOpen: () => void;
+  onPrefetch?: () => void;
   onDelete?: () => void;
+  /** From useOpenWithFeedback: shows "Opening…" on this card, or fades it while another opens. */
+  openState?: "opening" | "waiting" | null;
   index?: number;
 }) {
   return (
     <Card
+      aria-busy={openState === "opening"}
       style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
-      className="animate-fade-up group relative gap-0 overflow-hidden py-0 transition-all duration-200 hover:-translate-y-1 hover:shadow-lift"
+      className={cn(
+        "animate-fade-up group relative gap-0 overflow-hidden py-0 transition-all duration-200 hover:-translate-y-1 hover:shadow-lift",
+        openingCardClass(openState)
+      )}
     >
+      {openState === "opening" && <OpeningOverlay name={title} />}
       <div className="relative h-28 text-white/80" style={{ backgroundImage: gradientFor(title) }}>
         <div className="bg-dots pointer-events-none absolute inset-0 opacity-40 [--foreground:white]" />
         <div className="absolute inset-0 p-5">{kind === "flow" ? <FlowPreview /> : <BoardPreview />}</div>
@@ -72,6 +84,7 @@ export function ResourceCard({
         <button
           type="button"
           onClick={onOpen}
+          onMouseEnter={onPrefetch}
           className="flex w-full items-center justify-between gap-2 text-left text-[15px] font-semibold tracking-tight text-foreground outline-none after:absolute after:inset-0 after:z-0 focus-visible:after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
         >
           <span className="truncate">{title}</span>

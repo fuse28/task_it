@@ -24,6 +24,7 @@ import {
 } from "../hooks/useMembers";
 import type { TeamMember } from "../../tasks/types";
 import { notifyError } from "@/lib/notify";
+import { displayName, formatDate } from "@/lib/format";
 
 export function MembersDialog({
   projectId,
@@ -69,7 +70,7 @@ export function MembersDialog({
   }
 
   function handleRemove(member: TeamMember) {
-    const name = member.name || member.email;
+    const name = displayName(member);
     if (!window.confirm(`Remove ${name} from this project? They will lose access.`)) return;
     removeMember.mutate(member.id, {
       onSuccess: () => toast.success(`${name} removed`),
@@ -116,12 +117,12 @@ export function MembersDialog({
               <li key={member.id} className="flex items-center gap-3 rounded-md px-1 py-1.5">
                 <Avatar className="size-8">
                   <AvatarFallback className="text-xs">
-                    {(member.name || member.email)[0]?.toUpperCase()}
+                    {displayName(member)[0]?.toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-foreground">
-                    {member.name || member.email}
+                    {displayName(member)}
                     {member.id === currentUser?.id && (
                       <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>
                     )}
@@ -159,7 +160,7 @@ export function MembersDialog({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-foreground">{invitation.email}</p>
                       <p className="text-xs text-muted-foreground">
-                        Expires {new Date(invitation.expiresAt).toLocaleDateString()}
+                        Expires {formatDate(invitation.expiresAt)}
                       </p>
                     </div>
                     <Button

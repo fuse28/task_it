@@ -9,6 +9,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
+import { InlineAddForm } from "@/components/InlineAddForm";
 
 interface Section {
   id: number;
@@ -84,15 +85,6 @@ export default function SectionTabs({
   onDelete,
 }: Props) {
   const [adding, setAdding] = useState(false);
-  const [title, setTitle] = useState("");
-
-  function submit() {
-    if (title.trim()) {
-      onAdd(title.trim());
-      setTitle("");
-      setAdding(false);
-    }
-  }
 
   return (
     <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -114,31 +106,13 @@ export default function SectionTabs({
       </div>
 
       {adding ? (
-        <div className="ml-2 flex items-center gap-2">
-          <input
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") submit();
-              if (e.key === "Escape") { setAdding(false); setTitle(""); }
-            }}
-            placeholder="Section name..."
-            className="rounded border border-input bg-background px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-ring"
-          />
-          <button
-            onClick={submit}
-            className="rounded bg-primary px-3 py-1 text-xs text-primary-foreground hover:bg-primary/90"
-          >
-            Add
-          </button>
-          <button
-            onClick={() => { setAdding(false); setTitle(""); }}
-            className="text-xs text-muted-foreground hover:text-foreground"
-          >
-            Cancel
-          </button>
-        </div>
+        <InlineAddForm
+          layout="row"
+          className="ml-2"
+          placeholder="Section name..."
+          onAdd={(title) => { onAdd(title); setAdding(false); }}
+          onCancel={() => setAdding(false)}
+        />
       ) : (
         <button
           onClick={() => setAdding(true)}

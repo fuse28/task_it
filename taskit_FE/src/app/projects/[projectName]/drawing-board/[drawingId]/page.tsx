@@ -17,8 +17,9 @@ import {
   useUpdateDrawing,
   useDeleteDrawing,
 } from "../hooks/useDrawings";
-import { ArrowLeftIcon, CheckIcon, Loader2Icon, Trash2Icon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, Trash2Icon } from "lucide-react";
 import { notifyError } from "@/lib/notify";
+import { Spinner } from "@/components/ui/spinner";
 
 type SaveStatus = "saved" | "dirty" | "saving" | "error";
 
@@ -246,7 +247,7 @@ export default function DrawingEditorPage() {
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             {status === "saving" ? (
               <>
-                <Loader2Icon className="size-3.5 animate-spin" /> Saving…
+                <Spinner className="size-3.5" /> Saving…
               </>
             ) : status === "dirty" ? (
               "Unsaved changes"
