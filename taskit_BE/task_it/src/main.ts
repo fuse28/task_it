@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { existsSync } from 'fs';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 
@@ -11,6 +12,13 @@ if (existsSync('.env')) process.loadEnvFile();
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Security headers (no sniffing, no framing, HSTS, ...). The API only returns JSON.
+  app.use(helmet());
+
+  // Hosts like Render put one proxy in front of the app. Trusting it makes req.ip the visitor's
+  // address, so rate limits apply per visitor and not to everyone at once.
+  app.set('trust proxy', 1);
 
   // Drawings and diagrams are stored as JSON; the 100kb default is too small.
   app.useBodyParser('json', { limit: '25mb' });

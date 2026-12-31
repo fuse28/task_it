@@ -34,6 +34,24 @@ export function toAiException(error: unknown): HttpException {
       'That request took too many steps. Try asking for something simpler.',
     );
   }
+  // Provider rate limit or overload. Checked before billing: Gemini's quota errors also mention
+  // "plan and billing details", but on the free tier they usually just mean "too many right now".
+  const rateLimited =
+    status === 429 ||
+    status === 529 ||
+    text.includes('overloaded') ||
+    text.includes('rate limit') ||
+    text.includes('quota');
+  if (rateLimited && text.includes('per day')) {
+    return new ServiceUnavailableException(
+      "The AI has reached today's usage limit. Please try again tomorrow.",
+    );
+  }
+  if (rateLimited) {
+    return new ServiceUnavailableException(
+      'The AI service is busy right now. Please try again in a minute.',
+    );
+  }
   // Provider billing / credit problems are an operator issue, not the user's.
   if (text.includes('credit balance') || text.includes('billing')) {
     return new ServiceUnavailableException(
@@ -49,18 +67,6 @@ export function toAiException(error: unknown): HttpException {
   ) {
     return new ServiceUnavailableException(
       'AI is not set up correctly. Please contact an administrator.',
-    );
-  }
-  // Provider rate limit or overload.
-  if (
-    status === 429 ||
-    status === 529 ||
-    text.includes('overloaded') ||
-    text.includes('rate limit') ||
-    text.includes('quota')
-  ) {
-    return new ServiceUnavailableException(
-      'The AI service is busy right now. Please try again in a minute.',
     );
   }
   // The conversation or request is too large for the model.

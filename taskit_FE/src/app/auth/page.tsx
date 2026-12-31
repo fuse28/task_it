@@ -10,12 +10,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
-import { Logo } from "@/components/Logo";
-import { AuthShowcase } from "@/components/AuthShowcase";
-import { ThemeToggle } from "@/components/theme-toggle";
+import Link from "next/link";
+import { AuthHeading, AuthLayout, AuthNotice } from "@/components/AuthLayout";
+import { CheckYourEmail } from "./components/CheckYourEmail";
 import {
+  AuthError,
   registerUser,
   loginUser,
+  resendVerification,
   UserRegistrationData,
   LoginCredentials,
   googleLogin,
@@ -32,6 +34,10 @@ type FormValues = {
 
 export default function Auth() {
   const [mode, setMode] = useState<"login" | "signup">("login");
+  /** Set after signup: the address the confirmation link was sent to. */
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  /** Set when a login fails only because the email isn't confirmed yet. */
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -55,10 +61,10 @@ export default function Auth() {
   // Registration mutation
   const registerMutation = useMutation({
     mutationFn: (userData: UserRegistrationData) => registerUser(userData),
-    onSuccess: () => {
-      toast.success("Registration successful. Please log in.");
+    onSuccess: (_data, userData) => {
+      setSentTo(userData.email);
       setMode("login");
-      reset({ name: "", email: "", password: "", accountType: undefined });
+      reset({ name: "", email: userData.email, password: "", accountType: undefined });
     },
     onError: (error: Error) => {
       setError("root", { message: error.message });
@@ -72,9 +78,22 @@ export default function Auth() {
       queryClient.clear(); // never show data cached for a previous account
       router.push(getSafeRedirect());
     },
-    onError: (error: Error) => {
+    onError: (error: Error, credentials) => {
+      setUnconfirmedEmail(
+        error instanceof AuthError && error.code === "EMAIL_NOT_VERIFIED" ? credentials.email : null
+      );
       setError("root", { message: error.message });
     },
+  });
+
+  const resendMutation = useMutation({
+    mutationFn: (email: string) => resendVerification(email),
+    onSuccess: (_data, email) => {
+      clearErrors();
+      setUnconfirmedEmail(null);
+      setSentTo(email);
+    },
+    onError: (error: Error) => toast.error(error.message),
   });
 
   const googleMutation = useMutation({
@@ -151,6 +170,7 @@ export default function Auth() {
 
   async function onSubmit(values: FormValues) {
     clearErrors();
+    setUnconfirmedEmail(null);
 
     if (mode === "signup") {
       // Prepare user data for registration
@@ -177,6 +197,7 @@ export default function Auth() {
 
   function switchToSignup() {
     setMode("signup");
+    setUnconfirmedEmail(null);
     clearErrors();
   }
 
@@ -185,40 +206,43 @@ export default function Auth() {
     clearErrors();
   }
 
+  if (sentTo) {
+    return (
+      <AuthLayout>
+        <CheckYourEmail
+          email={sentTo}
+          message="To finish signing up, open the confirmation link we sent to"
+          onResend={() => resendVerification(sentTo)}
+          onBack={() => setSentTo(null)}
+        />
+      </AuthLayout>
+    );
+  }
+
   const isBusy = isSubmitting || registerMutation.isPending || loginMutation.isPending;
 
   return (
-    <div className="grid min-h-screen bg-background lg:grid-cols-[1.1fr_1fr]">
-      <AuthShowcase />
-
-      <div className="relative flex flex-col px-6 py-8 sm:px-12">
-        <div className="flex items-center justify-between">
-          <div className="lg:invisible">
-            <Logo />
-          </div>
-          <ThemeToggle />
-        </div>
-
-        <div className="flex flex-1 items-center justify-center py-10">
-      <form
-        onSubmit={handleSubmit(onSubmit)}
-        className="animate-fade-up w-full max-w-sm"
-      >
-        <div className="mb-8 space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-            {mode === "signup" ? "Create your account" : "Welcome back"}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {mode === "signup"
-              ? "Start organising your projects in minutes."
-              : "Log in to pick up where you left off."}
-          </p>
-        </div>
+    <AuthLayout>
+      <form onSubmit={handleSubmit(onSubmit)}>
+        <AuthHeading
+          title={mode === "signup" ? "Create your account" : "Welcome back"}
+          subtitle={mode === "signup" ? "Start organising your projects in minutes." : "Log in to pick up where you left off."}
+        />
 
         {"root" in errors && errors.root?.message && (
-          <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive" role="alert">
+          <AuthNotice tone="error">
             {errors.root.message}
-          </div>
+            {unconfirmedEmail && (
+              <button
+                type="button"
+                onClick={() => resendMutation.mutate(unconfirmedEmail)}
+                disabled={resendMutation.isPending}
+                className="mt-1.5 block font-medium text-primary hover:underline disabled:opacity-60"
+              >
+                {resendMutation.isPending ? "Sending…" : "Send the confirmation email again"}
+              </button>
+            )}
+          </AuthNotice>
         )}
 
         {mode === "signup" && (
@@ -281,7 +305,14 @@ export default function Auth() {
         </div>
 
         <div className="mb-2 grid gap-1.5">
-          <Label htmlFor="password">Password</Label>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="password">Password</Label>
+            {mode === "login" && (
+              <Link href="/auth/forgot-password" className="text-xs font-medium text-primary hover:underline">
+                Forgot password?
+              </Link>
+            )}
+          </div>
           <PasswordInput
             id="password"
             {...register("password", {
@@ -344,8 +375,6 @@ export default function Auth() {
           </p>
         )}
       </form>
-        </div>
-      </div>
-    </div>
+    </AuthLayout>
   );
 }

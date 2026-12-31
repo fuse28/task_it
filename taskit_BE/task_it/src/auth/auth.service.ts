@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -9,6 +10,7 @@ import * as bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from '../users/user.dto';
+import { EmailLinksService } from './email-links.service';
 
 /**
  * Short-lived access token; the frontend renews it with the refresh token when it expires.
@@ -34,9 +36,13 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private emailLinks: EmailLinksService,
   ) {}
 
-  /** Creates the account only. The user signs in afterwards (the signup screen asks them to). */
+  /**
+   * Creates the account and emails a confirmation link. The user can sign in once they have
+   * confirmed their address, so nobody can create accounts with emails they don't own.
+   */
   async register(dto: CreateUserDto) {
     const email = normalizeEmail(dto.email);
     if (await this.findByEmail(email)) {
@@ -55,7 +61,8 @@ export class AuthService {
       },
       select: { id: true, email: true, name: true, accountType: true },
     });
-    return { user };
+    await this.emailLinks.send(user, 'verify_email');
+    return { user, verificationRequired: true };
   }
 
   async googleLogin(idToken: string) {
@@ -95,12 +102,17 @@ export class AuthService {
           provider: 'google',
           providerId: googleId,
           password: '',
+          emailVerifiedAt: new Date(), // Google checked the address (email_verified above)
         },
       });
     } else if (user.provider !== 'google' || user.providerId !== googleId) {
       user = await this.prisma.user.update({
         where: { id: user.id },
-        data: { provider: 'google', providerId: googleId },
+        data: {
+          provider: 'google',
+          providerId: googleId,
+          emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+        },
       });
     }
 
@@ -115,6 +127,14 @@ export class AuthService {
     // Google-only accounts have no password, so they fail here like a wrong password.
     if (!user?.password || !(await bcrypt.compare(password, user.password))) {
       throw new UnauthorizedException('Invalid credentials');
+    }
+    // Checked only after the password, so this never tells a stranger whether an email is registered.
+    if (!user.emailVerifiedAt) {
+      throw new ForbiddenException({
+        message:
+          'Please confirm your email first. We sent a link to your inbox when you signed up.',
+        code: 'EMAIL_NOT_VERIFIED',
+      });
     }
     return {
       user: this.publicUser(user),
@@ -145,6 +165,61 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
     }
+    return { success: true };
+  }
+
+  /**
+   * Sends a new confirmation link. Always answers the same way, so it can't be used to find out
+   * which emails have accounts.
+   */
+  async resendVerification(rawEmail: string) {
+    const user = await this.findByEmail(normalizeEmail(rawEmail));
+    if (user && !user.emailVerifiedAt) {
+      await this.emailLinks.send(user, 'verify_email');
+    }
+    return { success: true };
+  }
+
+  async verifyEmail(token: string) {
+    const userId = await this.emailLinks.consume(token, 'verify_email');
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { emailVerifiedAt: new Date() },
+    });
+    return { success: true };
+  }
+
+  /** Emails a reset link if the account exists. Same answer either way (see resendVerification). */
+  async forgotPassword(rawEmail: string) {
+    const user = await this.findByEmail(normalizeEmail(rawEmail));
+    if (user) {
+      await this.emailLinks.send(user, 'reset_password');
+    }
+    return { success: true };
+  }
+
+  /**
+   * Sets the new password and signs the account out everywhere, in case someone else had access.
+   * Opening the emailed link also proves the address, so it counts as verified.
+   */
+  async resetPassword(token: string, password: string) {
+    const userId = await this.emailLinks.consume(token, 'reset_password');
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          password: await bcrypt.hash(password, 12),
+          emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+        },
+      }),
+      this.prisma.session.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
     return { success: true };
   }
 

@@ -20,7 +20,6 @@
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
-    "@huggingface/transformers": "^4.3.2",
     "@langchain/core": "^1.5.0",
     "@langchain/google": "^0.2.23",
     "@langchain/langgraph": "^1.7.5",
@@ -30,10 +29,12 @@
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/passport": "^11.0.5",
     "@nestjs/platform-express": "^11.0.1",
+    "@nestjs/throttler": "^6.8.0",
     "bcryptjs": "^3.0.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.4",
     "google-auth-library": "^10.3.0",
+    "helmet": "^9.0.0",
     "nodemailer": "^10.6.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",

@@ -17,7 +17,10 @@ model User {
   accountType     String
   provider        String?             @default("local")
   providerId      String?
+  /// Null until the user opens the link in their verification email. Google accounts are verified by Google.
+  emailVerifiedAt DateTime?
   sessions        Session[]
+  emailTokens     EmailToken[]
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @default(now())
   projects        Project[]           @relation("ProjectTeam")
@@ -26,6 +29,20 @@ model User {
   mentionedIn     Comment[]           @relation("CommentMentions")
   invitationsSent ProjectInvitation[] @relation("InvitationsSent")
   aiUsage         AiUsage[]
+}
+
+/// One-time links sent by email (verify the address, reset the password). Only a hash of the token is stored.
+model EmailToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   String // "verify_email" | "reset_password"
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, purpose])
 }
 
 model Session {

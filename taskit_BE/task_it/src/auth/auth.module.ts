@@ -6,10 +6,13 @@ import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './jwt.strategy';
 import { getJwtSecret } from './jwt-secret';
+import { EmailLinksService } from './email-links.service';
+import { MailModule } from '../mail/mail.module';
 
 @Module({
   imports: [
     PassportModule,
+    MailModule,
     // registerAsync: the secret is read when the app starts (after .env is loaded), not at import time.
     JwtModule.registerAsync({
       useFactory: () => ({
@@ -18,7 +21,7 @@ import { getJwtSecret } from './jwt-secret';
       }),
     }),
   ],
-  providers: [AuthService, JwtStrategy, PrismaService],
+  providers: [AuthService, EmailLinksService, JwtStrategy, PrismaService],
   controllers: [AuthController],
   exports: [AuthService],
 })

@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { chunkText } from './chunking';
-import { EmbeddingsService } from './embeddings.service';
+import { EmbeddingsService, RELEVANCE_THRESHOLD } from './embeddings.service';
 
 export interface KnowledgeHit {
   taskId: number;
@@ -18,6 +18,14 @@ interface CachedChunk {
   sourceId: number;
   content: string;
   vector: Float32Array;
+}
+
+/** What has to change in the index for one task: rows to delete and chunks to embed and add. */
+interface TaskPlan {
+  projectId: number;
+  taskId: number;
+  removeIds: number[];
+  toAdd: (DesiredChunk & { contentHash: string })[];
 }
 
 interface DesiredChunk {
@@ -138,8 +146,18 @@ export class KnowledgeService {
    * re-embed them), changed or removed ones are replaced.
    */
   async reindexTask(taskId: number) {
+    const plan = await this.planTask(taskId);
+    if (!plan) return { added: 0, removed: 0 }; // task deleted; rows are removed by cascade
+    const vectors = await this.embeddings.embed(
+      plan.toAdd.map((c) => c.content),
+    );
+    return this.applyPlan(plan, vectors);
+  }
+
+  /** Works out what changed for one task, without calling the embedding API yet. */
+  private async planTask(taskId: number): Promise<TaskPlan | null> {
     const desired = await this.desiredChunks(taskId);
-    if (!desired) return { added: 0, removed: 0 }; // task deleted; rows are removed by cascade
+    if (!desired) return null;
 
     const withHash = desired.chunks.map((c) => ({
       ...c,
@@ -171,16 +189,21 @@ export class KnowledgeService {
       )
       .map((e) => e.id);
     const toAdd = withHash.filter((c) => !have.has(keyOf(c)));
+    return { projectId: desired.projectId, taskId, removeIds, toAdd };
+  }
 
-    const vectors = await this.embeddings.embed(toAdd.map((c) => c.content));
-
+  /** Saves one task's new chunks (with their vectors) and removes the outdated ones. */
+  private async applyPlan(
+    { projectId, taskId, removeIds, toAdd }: TaskPlan,
+    vectors: number[][],
+  ) {
     await this.prisma.$transaction([
       this.prisma.knowledgeChunk.deleteMany({
         where: { id: { in: removeIds } },
       }),
       this.prisma.knowledgeChunk.createMany({
         data: toAdd.map((c, i) => ({
-          projectId: desired.projectId,
+          projectId,
           taskId,
           sourceType: c.sourceType,
           sourceId: c.sourceId,
@@ -193,7 +216,7 @@ export class KnowledgeService {
       }),
     ]);
 
-    this.cache.delete(desired.projectId);
+    this.cache.delete(projectId);
     return { added: toAdd.length, removed: removeIds.length };
   }
 
@@ -217,16 +240,32 @@ export class KnowledgeService {
     );
   }
 
-  /** Index every task in a project (used the first time, and as a manual "rebuild"). */
+  /**
+   * Index every task in a project (used the first time, and as a manual "rebuild").
+   * All new chunks are embedded together, up to 100 per API request, instead of one request per
+   * task: a 300-task project costs a few requests, not 300 (the free tier allows ~100 a minute).
+   */
   async reindexProject(projectId: number) {
     const tasks = await this.prisma.task.findMany({
       where: { stage: { section: { projectId } } },
       select: { id: true },
     });
+    const plans: TaskPlan[] = [];
+    for (const { id } of tasks) {
+      const plan = await this.planTask(id);
+      if (plan) plans.push(plan);
+    }
+    const vectors = await this.embeddings.embed(
+      plans.flatMap((p) => p.toAdd.map((c) => c.content)),
+    );
     let added = 0;
     let removed = 0;
-    for (const { id } of tasks) {
-      const result = await this.reindexTask(id);
+    let offset = 0;
+    for (const plan of plans) {
+      const result = await this.applyPlan(
+        plan,
+        vectors.slice(offset, (offset += plan.toAdd.length)),
+      );
       added += result.added;
       removed += result.removed;
     }
@@ -276,16 +315,16 @@ export class KnowledgeService {
   /**
    * Semantic search inside ONE project. The projectId filter is what keeps projects apart:
    * a chunk from another project can never be returned.
-   * Scores are cosine similarity (-1..1). With this model, ~0.3+ is usually relevant.
+   * Scores are cosine similarity (-1..1); see RELEVANCE_THRESHOLD for what counts as relevant.
    */
   async search(
     projectId: number,
     query: string,
     k = 6,
-    minScore = 0.2,
+    minScore = RELEVANCE_THRESHOLD,
   ): Promise<KnowledgeHit[]> {
     await this.ensureIndexed(projectId);
-    const [queryVector] = await this.embeddings.embed([query]);
+    const [queryVector] = await this.embeddings.embed([query], 'query');
     const chunks = await this.load(projectId);
 
     const scored: KnowledgeHit[] = [];

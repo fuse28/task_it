@@ -5,6 +5,7 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Prisma } from '../../../generated/prisma';
@@ -14,6 +15,8 @@ interface NormalizedError {
   error: string;
   /** A string, or a list of strings for validation errors (the frontend handles both). */
   message: string | string[];
+  /** Optional machine-readable reason, e.g. EMAIL_NOT_VERIFIED, so the frontend can react to it. */
+  code?: string;
 }
 
 const STATUS_TEXT: Record<number, string> = {
@@ -50,7 +53,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
-    const { status, error, message } = this.normalize(exception);
+    const { status, error, message, code } = this.normalize(exception);
 
     if (status >= 500) {
       // Unexpected failures: keep the full detail in the log, never in the response.
@@ -64,12 +67,28 @@ export class AllExceptionsFilter implements ExceptionFilter {
       statusCode: status,
       error,
       message,
+      ...(code && { code }),
       path: request.url,
       timestamp: new Date().toISOString(),
     });
   }
 
   private normalize(exception: unknown): NormalizedError {
+    // 0) A request to an address the API doesn't have. Nest's own text ("Cannot POST /x") is
+    //    meaningless to a person, so say what it means instead. The path stays in the response.
+    if (
+      exception instanceof NotFoundException &&
+      /^Cannot [A-Z]+ \//.test(exception.message)
+    ) {
+      return {
+        status: 404,
+        error: STATUS_TEXT[404],
+        message:
+          "This action isn't available right now. Please refresh the page and try again.",
+        code: 'ROUTE_NOT_FOUND',
+      };
+    }
+
     // 1) Errors we threw on purpose (NotFoundException, validation, ...): keep as they are.
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
@@ -83,7 +102,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         typeof body === 'object' && (body as { error?: string }).error
           ? (body as { error: string }).error
           : (STATUS_TEXT[status] ?? 'Error');
-      return { status, error, message };
+      const code =
+        typeof body === 'object' ? (body as { code?: string }).code : undefined;
+      return { status, error, message, code };
     }
 
     // 2) Database errors: translate the Prisma code into something meaningful.

@@ -42,10 +42,6 @@ COPY --from=build /app/task_it/dist ./task_it/dist
 COPY --from=build /app/generated ./generated
 COPY prisma ./prisma
 
-# Download the local embedding model NOW so the first request does not have to fetch ~25MB
-# (and so the container works without outbound access to huggingface.co at runtime).
-RUN cd task_it && node -e "require('@huggingface/transformers').pipeline('feature-extraction','Xenova/all-MiniLM-L6-v2',{dtype:'q8'}).then(()=>console.log('embedding model cached'))"
-
 COPY docker-entrypoint.sh ./
 RUN chmod +x docker-entrypoint.sh && chown -R node:node /app
 USER node

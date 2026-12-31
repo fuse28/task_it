@@ -1,4 +1,5 @@
 import API from "@/lib/interceptor";
+import { isAxiosError } from "axios";
 import { getErrorMessage } from "@/lib/errors";
 import { saveSession } from "@/lib/session";
 
@@ -20,18 +21,40 @@ interface SessionResponse {
   refreshToken: string;
 }
 
-/** Runs an auth call and rethrows failures as an Error with a message the form can show. */
+/** An auth failure with a message the form can show, plus the server's reason code if it sent one. */
+export class AuthError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
+
+/** Runs an auth call and rethrows failures as an AuthError. */
 async function authCall<T>(request: () => Promise<{ data: T }>, fallback: string): Promise<T> {
   try {
     return (await request()).data;
   } catch (error) {
-    throw new Error(getErrorMessage(error, fallback));
+    const code = isAxiosError(error) ? (error.response?.data as { code?: string } | undefined)?.code : undefined;
+    throw new AuthError(getErrorMessage(error, fallback), code);
   }
 }
 
-/** Creates the account. The user signs in afterwards. */
+/** Creates the account and emails a confirmation link. The user signs in after confirming. */
 export const registerUser = (userDetails: UserRegistrationData) =>
   authCall(() => API.post("/auth/register", userDetails), "Registration failed. Please try again.");
+
+/** Emails a new confirmation link (the answer is the same whether or not the account exists). */
+export const resendVerification = (email: string) =>
+  authCall(() => API.post("/auth/resend-verification", { email }), "Couldn't send the email. Please try again.");
+
+export const verifyEmail = (token: string) =>
+  authCall(() => API.post("/auth/verify-email", { token }), "Couldn't confirm your email.");
+
+/** Emails a password reset link (the answer is the same whether or not the account exists). */
+export const forgotPassword = (email: string) =>
+  authCall(() => API.post("/auth/forgot-password", { email }), "Couldn't send the email. Please try again.");
+
+export const resetPassword = (token: string, password: string) =>
+  authCall(() => API.post("/auth/reset-password", { token, password }), "Couldn't reset your password.");
 
 export async function loginUser(credentials: LoginCredentials) {
   const data = await authCall(() => API.post<SessionResponse>("/auth/login", credentials), "Login failed. Please try again.");

@@ -352,7 +352,14 @@ export function buildKnowledgeTool(
 ): StructuredToolInterface {
   return tool(
     async ({ query }) => {
-      const hits = await search(query);
+      let hits: Awaited<ReturnType<KnowledgeSearch>>;
+      try {
+        hits = await search(query);
+      } catch {
+        // Search uses a separate API (embeddings) that can hit its own rate limit. The assistant
+        // can still answer from the other tools, so report it instead of failing the whole reply.
+        return 'Searching task text is temporarily unavailable. Answer from the other tools if you can, and say that notes and comments could not be searched right now.';
+      }
       if (hits.length === 0) {
         return 'No relevant passages found. Say that the project notes do not cover this; do not guess.';
       }

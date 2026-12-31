@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { userSelect } from '../../common/selects';
 import { MailService } from '../../mail/mail.service';
+import { appUrl, buttonEmail, escapeHtml } from '../../mail/mail-content';
 import { ProjectAccessService } from '../project-access.service';
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -24,8 +25,7 @@ export class InvitationService {
   ) {}
 
   private inviteUrl(token: string) {
-    const base = process.env.APP_URL || 'http://localhost:3000';
-    return `${base.replace(/\/$/, '')}/invite/${token}`;
+    return appUrl(`/invite/${token}`);
   }
 
   async create(
@@ -71,9 +71,12 @@ export class InvitationService {
       to: email,
       subject: `${who} invited you to "${project.name}" on TaskIt`,
       text: `${who} invited you to join the project "${project.name}" on TaskIt.\n\nAccept the invitation: ${url}\n\nThis link works for 7 days. Sign in (or sign up) with ${email} to accept.`,
-      html: `<p><strong>${escapeHtml(who)}</strong> invited you to join the project <strong>${escapeHtml(project.name)}</strong> on TaskIt.</p>
-<p><a href="${url}" style="display:inline-block;padding:10px 18px;background:#111;color:#fff;border-radius:6px;text-decoration:none">Accept invitation</a></p>
-<p style="color:#666;font-size:13px">This link works for 7 days. Sign in or sign up with <strong>${escapeHtml(email)}</strong> to accept.<br/>If the button does not work, open: ${url}</p>`,
+      html: buttonEmail({
+        intro: `<strong>${escapeHtml(who)}</strong> invited you to join the project <strong>${escapeHtml(project.name)}</strong> on TaskIt.`,
+        button: 'Accept invitation',
+        url,
+        note: `This link works for 7 days. Sign in or sign up with <strong>${escapeHtml(email)}</strong> to accept.`,
+      }),
     });
 
     return {
@@ -149,7 +152,10 @@ export class InvitationService {
       this.prisma.projectInvitation.delete({ where: { id: invitation.id } }),
     ]);
 
-    return { projectId: invitation.project.id, projectName: invitation.project.name };
+    return {
+      projectId: invitation.project.id,
+      projectName: invitation.project.name,
+    };
   }
 
   async removeMember(
@@ -191,12 +197,4 @@ export class InvitationService {
     ]);
     return { success: true };
   }
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }

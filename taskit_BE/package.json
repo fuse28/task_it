@@ -4,7 +4,7 @@
   "description": "TaskIt Backend API",
   "main": "task_it/dist/main.js",
   "scripts": {
-    "build": "tsc",
+    "build": "npm --prefix task_it run build",
     "start": "node task_it/dist/main.js",
     "start:dev": "ts-node-dev --respawn --transpile-only task_it/src/main.ts",
     "start:prod": "node task_it/dist/main.js",

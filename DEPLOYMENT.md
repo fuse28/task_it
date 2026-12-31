@@ -12,13 +12,14 @@ Target setup: **frontend on Vercel**, **backend in Docker** (Render / Railway / 
 | `JWT_SECRET` | yes | Long random value (`openssl rand -base64 48`). Never reuse the development one. |
 | `GEMINI_API_KEY` | yes | From https://aistudio.google.com/apikey. Create a separate key for production. Free-tier data may be used by Google and read by people; enable billing before real client data, and it is required to serve users in the EEA, UK or Switzerland. |
 | `CORS_ORIGIN` | yes | Your frontend URL(s), comma-separated, e.g. `https://taskit.vercel.app`. If unset, every origin is allowed. |
-| `APP_URL` | yes | Frontend URL; used in invitation email links. |
-| `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | for email | Check the host allows outbound SMTP (some free tiers block it). Gmail app passwords are fine for a demo; use SES, Resend or Postmark for real sending. |
+| `APP_URL` | yes | Frontend URL; used in the links inside emails (invitations, email confirmation, password reset). |
+| `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | **yes** | New accounts must confirm their email before they can sign in, and password reset is by email, so **without working email nobody can sign up**. Without `SMTP_HOST` the links are only written to the server log. Check the host allows outbound SMTP (some free tiers block it). Gmail app passwords are fine for a demo; use SES, Resend or Postmark for real sending. |
 | `GOOGLE_CLIENT_ID` | if Google login is used | Add the production frontend URL to the OAuth client's authorised origins. |
 | `AI_DAILY_TOKEN_LIMIT` | optional | Per-user daily tokens (default 200000). |
 | `AI_GLOBAL_DAILY_TOKEN_LIMIT` | recommended | Ceiling for all users together per day (default 2000000). |
 | `AI_ENABLED` | optional | `false` turns every AI feature off (restart needed). |
 | `GEMINI_MODEL`, `GEMINI_GUARD_MODEL` | optional | Default `gemini-3.5-flash-lite`. |
+| `GEMINI_EMBEDDING_MODEL` | optional | Model for the assistant's search, default `gemini-embedding-2`. Changing it rebuilds each project's search index on its next search. Free tier: roughly 100 requests a minute and 1,000 a day (check AI Studio); indexing sends up to 100 texts per request. |
 | `PORT` | optional | Defaults to 5000 in the image. Render/Railway set it for you. |
 | `RUN_MIGRATIONS` | optional | `true` (default) runs `prisma migrate deploy` on every start. Set `false` to run it as a separate release step. |
 
@@ -37,7 +38,7 @@ Do not commit `.env`. Set these in the host's dashboard. **Rotate the Gmail app 
 - [ ] Build the image locally once: `docker build -t taskit-api taskit_BE` (the Dockerfile was written but not yet built; do this first and fix anything it reports).
 - [ ] Run it against a scratch database: `docker run --env-file taskit_BE/.env -p 5000:5000 taskit-api`, then open `http://localhost:5000/health`.
 - [ ] Set a **billing alert / spend limit** on every paid account (Google AI Studio if billing is on, host, database).
-- [ ] Backend host needs **at least 1 GB RAM** (the local embedding model and ONNX runtime). 512 MB hosts will crash or restart.
+- [ ] 512 MB RAM is enough for the backend (it idles at roughly 150 MB). Assistant search uses Gemini's embedding API, so no model runs inside the server.
 - [ ] Health check path: `/health`.
 
 ## 3. Deploy order
@@ -50,7 +51,9 @@ Do not commit `.env`. Set these in the host's dashboard. **Rotate the Gmail app 
 
 ## 4. Smoke test on the live URL
 
-- [ ] Sign up, log in, log out, wrong password shows an error.
+- [ ] Sign up: the confirmation email arrives, its link opens the live app and confirms the account; signing in before confirming shows "Please confirm your email first".
+- [ ] Forgot password: the reset email arrives, the new password works and the old one doesn't.
+- [ ] Log in, log out, wrong password shows an error.
 - [ ] Create a project, stages and tasks; drag a task between stages.
 - [ ] Invite a member: the email arrives and the link opens the live app (not localhost).
 - [ ] Flow diagram and whiteboard: draw, reload, content persists.
@@ -59,12 +62,19 @@ Do not commit `.env`. Set these in the host's dashboard. **Rotate the Gmail app 
 
 ## 5. Before sharing the link publicly
 
-- [ ] **Restrict or verify signups** (email verification or invite-only). Without it, anyone can create accounts, each with a fresh AI budget. The global cap bounds the damage but not the abuse.
-- [ ] Password reset flow (not built yet).
+- Signups are verified by email, and sign-in, signup and email endpoints are rate limited per visitor (see below).
 - [ ] tldraw shows a "Get a license for production" watermark; a license is needed for commercial use.
 - [ ] Free-tier hosts sleep when idle (Render): the first request can take 30 to 60 seconds. Warn demo viewers or use a paid instance for client demos.
 - [ ] Error monitoring (Sentry) and uptime check on `/health`.
 
-## 6. Moving to AWS later
+## 6. Security built in
+
+- **Email confirmation** before the first sign-in (Google accounts count as confirmed). Accounts that existed before this feature were marked as confirmed by the migration.
+- **Password reset** by emailed link: valid 1 hour, works once, and signs the account out on every device.
+- **Rate limits per visitor (IP):** sign-in 10 a minute; signup and the "send email" endpoints 5 per 15 minutes; everything else 300 a minute. Counts are kept in memory, which is right for a single backend instance; with several instances they would need a shared store (Redis).
+- **The app trusts one proxy in front of it** (`trust proxy` = 1 in `main.ts`), which matches Render, Railway and most hosts. That is how it sees each visitor's real address. If the backend is ever exposed directly with no proxy, change it to `false`, or visitors could fake their address to dodge the limits.
+- **Security headers** via `helmet`.
+
+## 7. Moving to AWS later
 
 Same image. App Runner or ECS Fargate for the container, RDS Postgres (direct endpoint), Secrets Manager for the variables above, SES for email, CloudWatch alarms. Vercel can keep serving the frontend.
