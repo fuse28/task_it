@@ -12,22 +12,26 @@ import { CreateUserDto } from '../users/user.dto';
 
 export class LoginDto {
   @IsEmail()
+  @MaxLength(254)
   email: string;
 
   @IsNotEmpty()
   @IsString()
+  @MaxLength(200)
   password: string;
 }
 
 export class GoogleLoginDto {
   @IsNotEmpty()
   @IsString()
+  @MaxLength(4096)
   idToken: string;
 }
 
 export class RefreshTokenDto {
   @IsNotEmpty({ message: 'Refresh token missing' })
   @IsString()
+  @MaxLength(2048)
   refreshToken: string;
 }
 
@@ -39,6 +43,7 @@ export class EmailDto {
 export class TokenDto {
   @IsNotEmpty()
   @IsString()
+  @MaxLength(200)
   token: string;
 }
 

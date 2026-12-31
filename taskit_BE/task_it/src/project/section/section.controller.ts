@@ -1,10 +1,10 @@
+import { IdPipe } from '../../common/id.pipe';
 import {
   Body,
   Controller,
   Delete,
   Get,
   Param,
-  ParseIntPipe,
   Post,
   Put,
   UseGuards,
@@ -26,7 +26,7 @@ export class SectionController {
 
   @Get('project/:projectId')
   findAll(
-    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('projectId', IdPipe) projectId: number,
     @CurrentUser() user: AuthUser,
   ) {
     return this.sectionService.findAll(projectId, user.id);
@@ -34,7 +34,7 @@ export class SectionController {
 
   @Post('project/:projectId')
   create(
-    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('projectId', IdPipe) projectId: number,
     @Body() dto: CreateTitleDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -43,7 +43,7 @@ export class SectionController {
 
   @Put(':id/move')
   move(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: MovePositionDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -52,7 +52,7 @@ export class SectionController {
 
   @Put(':id')
   update(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: UpdateTitleDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -60,7 +60,7 @@ export class SectionController {
   }
 
   @Delete(':id')
-  delete(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+  delete(@Param('id', IdPipe) id: number, @CurrentUser() user: AuthUser) {
     return this.sectionService.delete(id, user.id);
   }
 }

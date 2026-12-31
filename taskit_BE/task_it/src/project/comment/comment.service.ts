@@ -84,10 +84,12 @@ export class CommentService {
   }
 
   async delete(id: number, userId: number) {
-    const { comment } = await this.findOwn(id, userId, 'delete');
+    const { comment, projectId } = await this.findOwn(id, userId, 'delete');
 
     const deleted = await this.prisma.comment.delete({ where: { id } });
-    this.knowledge.scheduleReindexTask(comment.taskId);
+    await this.knowledge
+      .removeComment(id, projectId)
+      .catch(() => this.knowledge.scheduleReindexTask(comment.taskId));
     return deleted;
   }
 }

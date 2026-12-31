@@ -36,6 +36,29 @@ const STATUS_TEXT: Record<number, string> = {
 
 const GENERIC_500 = 'Something went wrong on our side. Please try again.';
 
+const BUSY: NormalizedError = {
+  status: 503,
+  error: STATUS_TEXT[503],
+  message: 'The server is busy right now. Please try again in a moment.',
+};
+const CONFLICT: NormalizedError = {
+  status: 409,
+  error: STATUS_TEXT[409],
+  message: 'Someone else changed this at the same time. Please try again.',
+};
+
+/** Database overload or lock conflicts, from Prisma errors that carry no usable code. */
+function fromDatabaseMessage(message: string): NormalizedError | null {
+  if (
+    /too many clients|too many database connections|timed out fetching a new connection/i.test(
+      message,
+    )
+  )
+    return BUSY;
+  if (/deadlock|40P01|could not serialize/i.test(message)) return CONFLICT;
+  return null;
+}
+
 /**
  * LEARNING NOTE - one place that decides what a failure looks like to the client.
  * Without this, a database error becomes a bare "Internal server error" and anything else that
@@ -109,7 +132,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     // 2) Database errors: translate the Prisma code into something meaningful.
     if (exception instanceof Prisma.PrismaClientKnownRequestError) {
-      return this.fromPrisma(exception);
+      return (
+        fromDatabaseMessage(exception.message) ?? this.fromPrisma(exception)
+      );
+    }
+    if (
+      exception instanceof Prisma.PrismaClientUnknownRequestError ||
+      exception instanceof Prisma.PrismaClientInitializationError
+    ) {
+      const mapped = fromDatabaseMessage(exception.message);
+      if (mapped) return mapped;
     }
     if (exception instanceof Prisma.PrismaClientValidationError) {
       return {
@@ -192,12 +224,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
           message: 'One of the values is too long.',
         };
       case 'P2034': // transaction write conflict / deadlock
-        return {
-          status: 409,
-          error: STATUS_TEXT[409],
-          message:
-            'Someone else changed this at the same time. Please try again.',
-        };
+        return CONFLICT;
+      case 'P2024': // timed out waiting for a connection from the pool
+      case 'P2037': // too many database connections
+        return BUSY;
       default:
         // Unknown database error: log it (status 500 path does), show nothing internal.
         this.logger.error(`Unhandled Prisma error ${e.code}: ${e.message}`);

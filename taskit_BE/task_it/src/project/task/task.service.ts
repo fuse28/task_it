@@ -1,6 +1,13 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { userSelect } from '../../common/selects';
+import {
+  applyOrder,
+  lockLists,
+  nextPosition,
+  orderWith,
+  renumber,
+} from '../../common/ordering';
 import { ProjectAccessService } from '../project-access.service';
 import { UpdateTaskDto } from './task.dto';
 import { KnowledgeService } from '../../knowledge/knowledge.service';
@@ -46,15 +53,16 @@ export class TaskService {
     userId: number,
   ) {
     await this.projectAccess.assertStageMember(userId, stageId);
-    const count = await this.prisma.task.count({ where: { stageId } });
-
-    const created = await this.prisma.task.create({
-      data: {
-        stageId,
-        title,
-        description,
-        position: count,
-      },
+    const created = await this.prisma.$transaction(async (tx) => {
+      await lockLists(tx, 'task', [stageId]);
+      return tx.task.create({
+        data: {
+          stageId,
+          title,
+          description,
+          position: await nextPosition(tx, 'task', stageId),
+        },
+      });
     });
     this.knowledge.scheduleReindexTask(created.id); // keep the AI search index current
     return created;
@@ -103,34 +111,21 @@ export class TaskService {
     });
 
     const moved = await this.prisma.$transaction(async (tx) => {
-      const targetTasks = await tx.task.findMany({
-        where: { stageId, NOT: { id } },
-        orderBy: { position: 'asc' },
-        select: { id: true },
+      await lockLists(tx, 'task', [task.stageId, stageId]);
+      // Re-read inside the lock: a concurrent move may have changed the task's stage.
+      const { stageId: fromStageId } = await tx.task.findUniqueOrThrow({
+        where: { id },
+        select: { stageId: true },
       });
-      const index = Math.max(0, Math.min(position, targetTasks.length));
-      const ordered = targetTasks.map((t) => t.id);
-      ordered.splice(index, 0, id);
-
-      await tx.task.update({ where: { id }, data: { stageId } });
-      await Promise.all(
-        ordered.map((taskId, i) =>
-          tx.task.update({ where: { id: taskId }, data: { position: i } }),
-        ),
-      );
-
-      if (task.stageId !== stageId) {
-        const sourceTasks = await tx.task.findMany({
-          where: { stageId: task.stageId },
-          orderBy: { position: 'asc' },
-          select: { id: true },
-        });
-        await Promise.all(
-          sourceTasks.map((t, i) =>
-            tx.task.update({ where: { id: t.id }, data: { position: i } }),
-          ),
-        );
+      if (fromStageId !== task.stageId) {
+        await lockLists(tx, 'task', [fromStageId]);
       }
+      const { ids, index } = await orderWith(tx, 'task', stageId, id, position);
+      if (fromStageId !== stageId) {
+        await tx.task.update({ where: { id }, data: { stageId } });
+      }
+      await applyOrder(tx, 'task', ids);
+      if (fromStageId !== stageId) await renumber(tx, 'task', fromStageId);
       return { id, stageId, position: index };
     });
     // The indexed text mentions the task's stage, so a change of stage needs a re-index.
@@ -139,9 +134,19 @@ export class TaskService {
   }
 
   async delete(id: number, userId: number) {
-    await this.projectAccess.assertTaskMember(userId, id);
-    return this.prisma.task.delete({
+    const projectId = await this.projectAccess.assertTaskMember(userId, id);
+    const { stageId } = await this.prisma.task.findUniqueOrThrow({
       where: { id },
+      select: { stageId: true },
     });
+    const deleted = await this.prisma.$transaction(async (tx) => {
+      await lockLists(tx, 'task', [stageId]);
+      const removed = await tx.task.delete({ where: { id } });
+      await renumber(tx, 'task', stageId);
+      return removed;
+    });
+    // Its search-index rows went with it (cascade); drop the in-memory copy too.
+    this.knowledge.forgetProject(projectId);
+    return deleted;
   }
 }

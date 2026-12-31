@@ -1,3 +1,4 @@
+import { IdPipe } from '../../common/id.pipe';
 import {
   Body,
   Controller,
@@ -21,18 +22,15 @@ export class FlowDiagramController {
 
   @Get('project/:projectId')
   findAllForProject(
-    @Param('projectId') projectId: string,
+    @Param('projectId', IdPipe) projectId: number,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.flowDiagramService.findAllForProject(
-      Number(projectId),
-      user.id,
-    );
+    return this.flowDiagramService.findAllForProject(projectId, user.id);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.flowDiagramService.findOne(Number(id), user.id);
+  findOne(@Param('id', IdPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.flowDiagramService.findOne(id, user.id);
   }
 
   @Post()
@@ -42,15 +40,15 @@ export class FlowDiagramController {
 
   @Put(':id')
   update(
-    @Param('id') id: string,
+    @Param('id', IdPipe) id: number,
     @Body() dto: UpdateFlowDiagramDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.flowDiagramService.update(Number(id), dto, user.id);
+    return this.flowDiagramService.update(id, dto, user.id);
   }
 
   @Delete(':id')
-  delete(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.flowDiagramService.delete(Number(id), user.id);
+  delete(@Param('id', IdPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.flowDiagramService.delete(id, user.id);
   }
 }

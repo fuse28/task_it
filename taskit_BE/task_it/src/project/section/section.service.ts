@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { userSelect } from '../../common/selects';
+import {
+  applyOrder,
+  lockLists,
+  nextPosition,
+  orderWith,
+  renumber,
+} from '../../common/ordering';
 import { ProjectAccessService } from '../project-access.service';
 import { UpdateTitleDto } from '../../common/dto';
 
@@ -32,16 +39,15 @@ export class SectionService {
 
   async create(projectId: number, title: string, userId: number) {
     await this.projectAccess.assertProjectMember(userId, projectId);
-    const count = await this.prisma.section.count({
-      where: { projectId },
-    });
-
-    return this.prisma.section.create({
-      data: {
-        title,
-        projectId,
-        position: count,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await lockLists(tx, 'section', [projectId]);
+      return tx.section.create({
+        data: {
+          title,
+          projectId,
+          position: await nextPosition(tx, 'section', projectId),
+        },
+      });
     });
   }
 
@@ -55,35 +61,28 @@ export class SectionService {
 
   /** Reorder a section inside its project, re-indexing its siblings. */
   async move(id: number, position: number, userId: number) {
-    await this.projectAccess.assertSectionMember(userId, id);
-    const section = await this.prisma.section.findUniqueOrThrow({
-      where: { id },
-      select: { projectId: true },
-    });
+    const projectId = await this.projectAccess.assertSectionMember(userId, id);
     return this.prisma.$transaction(async (tx) => {
-      const siblings = await tx.section.findMany({
-        where: { projectId: section.projectId, NOT: { id } },
-        orderBy: { position: 'asc' },
-        select: { id: true },
-      });
-      const ordered = siblings.map((s) => s.id);
-      ordered.splice(Math.min(position, ordered.length), 0, id);
-      await Promise.all(
-        ordered.map((sectionId, i) =>
-          tx.section.update({
-            where: { id: sectionId },
-            data: { position: i },
-          }),
-        ),
+      await lockLists(tx, 'section', [projectId]);
+      const { ids, index } = await orderWith(
+        tx,
+        'section',
+        projectId,
+        id,
+        position,
       );
-      return { id, position: ordered.indexOf(id) };
+      await applyOrder(tx, 'section', ids);
+      return { id, position: index };
     });
   }
 
   async delete(id: number, userId: number) {
-    await this.projectAccess.assertSectionMember(userId, id);
-    return this.prisma.section.delete({
-      where: { id },
+    const projectId = await this.projectAccess.assertSectionMember(userId, id);
+    return this.prisma.$transaction(async (tx) => {
+      await lockLists(tx, 'section', [projectId]);
+      const deleted = await tx.section.delete({ where: { id } });
+      await renumber(tx, 'section', projectId);
+      return deleted;
     });
   }
 }

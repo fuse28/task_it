@@ -1,23 +1,14 @@
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsInt,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  MaxLength,
-} from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional } from 'class-validator';
+import { Id, LIMITS, Text } from '../../common/validation';
 
 export class CreateCommentDto {
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(10000)
+  @Text(LIMITS.comment)
   content: string;
 
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(50)
-  @IsInt({ each: true })
+  @Id({ each: true })
   mentionedUserIds?: number[];
 }
 

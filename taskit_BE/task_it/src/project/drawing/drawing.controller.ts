@@ -1,3 +1,4 @@
+import { IdPipe } from '../../common/id.pipe';
 import {
   Body,
   Controller,
@@ -21,15 +22,15 @@ export class DrawingController {
 
   @Get('project/:projectId')
   findAllForProject(
-    @Param('projectId') projectId: string,
+    @Param('projectId', IdPipe) projectId: number,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.drawingService.findAllForProject(Number(projectId), user.id);
+    return this.drawingService.findAllForProject(projectId, user.id);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.drawingService.findOne(Number(id), user.id);
+  findOne(@Param('id', IdPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.drawingService.findOne(id, user.id);
   }
 
   @Post()
@@ -39,15 +40,15 @@ export class DrawingController {
 
   @Put(':id')
   update(
-    @Param('id') id: string,
+    @Param('id', IdPipe) id: number,
     @Body() dto: UpdateDrawingDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.drawingService.update(Number(id), dto, user.id);
+    return this.drawingService.update(id, dto, user.id);
   }
 
   @Delete(':id')
-  delete(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.drawingService.delete(Number(id), user.id);
+  delete(@Param('id', IdPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.drawingService.delete(id, user.id);
   }
 }

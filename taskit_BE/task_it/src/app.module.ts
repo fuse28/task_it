@@ -5,7 +5,6 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
-import { PrismaService } from './prisma/prisma.service';
 import { ProjectModule } from './project/project.module';
 import { SectionModule } from './project/section/sections.module';
 import { StageModule } from './project/stage/stage.module';
@@ -16,6 +15,7 @@ import { DrawingModule } from './project/drawing/drawing.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { InvitationModule } from './project/invitation/invitation.module';
 import { AiModule } from './ai/ai.module';
+import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
   imports: [
@@ -23,6 +23,7 @@ import { AiModule } from './ai/ai.module';
     // low enough to stop a script hammering the API. Auth routes set stricter limits.
     // Counts are kept in memory, which is right for a single server instance.
     ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]),
+    PrismaModule,
     AuthModule,
     UsersModule,
     ProjectModule,
@@ -37,10 +38,6 @@ import { AiModule } from './ai/ai.module';
     AiModule,
   ],
   controllers: [AppController],
-  providers: [
-    AppService,
-    PrismaService,
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
-  ],
+  providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

@@ -19,6 +19,7 @@ import { OpeningOverlay, openingCardClass } from "@/components/OpeningOverlay";
 import { cn, projectPath } from "@/lib/utils";
 import { gradientFor, initialsOf } from "@/lib/visual";
 import { formatDate } from "@/lib/format";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 interface Member {
   id: string;
@@ -31,6 +32,7 @@ interface Project {
   name: string;
   description?: string;
   team: Member[];
+  ownerId?: number | null;
   createdAt: string;
 }
 
@@ -42,6 +44,7 @@ function ProjectList({ projectListData }: { projectListData: Project[] }) {
     refetch();
   };
   const opener = useOpenWithFeedback();
+  const { data: me } = useCurrentUser();
 
   return (
     <>
@@ -65,6 +68,8 @@ function ProjectList({ projectListData }: { projectListData: Project[] }) {
               {initialsOf(project.name)}
             </div>
 
+            {/* Only the owner can delete a project (null owner: legacy, anyone on the team). */}
+            {(project.ownerId == null || project.ownerId === me?.id) && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button
@@ -95,6 +100,7 @@ function ProjectList({ projectListData }: { projectListData: Project[] }) {
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
+            )}
           </div>
 
           {/* Body */}

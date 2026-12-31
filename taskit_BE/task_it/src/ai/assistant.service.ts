@@ -16,6 +16,7 @@ import {
 } from '@langchain/core/messages';
 import { Command } from '@langchain/langgraph';
 import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
+import { Pool } from 'pg';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../project/project-access.service';
 import { TaskService } from '../project/task/task.service';
@@ -70,7 +71,14 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit() {
-    this.checkpointer = PostgresSaver.fromConnString(process.env.DATABASE_URL!);
+    // Its own small pool (pg's default is 10), kept separate so assistant state writes
+    // can't starve the main app, and small so the total stays inside free-tier Postgres limits.
+    this.checkpointer = new PostgresSaver(
+      new Pool({
+        connectionString: process.env.DATABASE_URL,
+        max: Number(process.env.CHECKPOINT_POOL_SIZE) || 2,
+      }),
+    );
     await this.checkpointer.setup(); // creates the checkpoint tables on first run
   }
 

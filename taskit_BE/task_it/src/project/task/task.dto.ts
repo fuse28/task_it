@@ -3,12 +3,13 @@ import {
   IsArray,
   IsDateString,
   IsIn,
-  IsInt,
   IsOptional,
   IsString,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
+import { Id, LIMITS, Text, cleanText } from '../../common/validation';
+import { Transform } from 'class-transformer';
 
 export const TASK_PRIORITIES = [
   'none',
@@ -19,17 +20,17 @@ export const TASK_PRIORITIES = [
 ] as const;
 
 export class UpdateTaskDto {
-  @IsOptional()
-  @IsString()
+  // Same rules as when the task was created.
+  @Text(LIMITS.title, { optional: true })
   title?: string;
 
-  @IsOptional()
-  @IsString()
+  @Text(LIMITS.taskDescription, { optional: true, allowEmpty: true })
   description?: string;
 
   @IsOptional()
   @IsArray()
-  @IsInt({ each: true })
+  @ArrayMaxSize(50)
+  @Id({ each: true })
   assigneeIds?: number[];
 
   /** ISO date string, or null to clear the due date. */
@@ -45,6 +46,11 @@ export class UpdateTaskDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(20)
+  @Transform(({ value }: { value: unknown }) =>
+    Array.isArray(value)
+      ? [...new Set(value.map(cleanText))].filter((l) => l !== '')
+      : value,
+  )
   @IsString({ each: true })
   @MaxLength(30, { each: true })
   labels?: string[];

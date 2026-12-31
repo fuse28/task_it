@@ -4,35 +4,27 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
-  IsInt,
   IsUUID,
-  IsNotEmpty,
   IsOptional,
   IsString,
-  MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { Id, Text } from '../common/validation';
 import { TASK_PRIORITIES } from '../project/task/task.dto';
 
 export class PlanTasksDto {
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(500)
+  @Text(500)
   goal: string;
 }
 
 export class PlannedTaskDto {
-  @IsInt()
+  @Id()
   stageId: number;
 
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(200)
+  @Text(200)
   title: string;
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(2000)
+  @Text(2000, { optional: true, allowEmpty: true })
   description?: string;
 
   @IsOptional()
@@ -54,9 +46,7 @@ export class ChatDto {
   @IsUUID()
   threadId?: string;
 
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(1500)
+  @Text(1500)
   message: string;
 }
 

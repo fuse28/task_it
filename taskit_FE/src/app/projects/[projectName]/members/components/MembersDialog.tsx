@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { MailIcon, UsersIcon, XIcon } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -21,6 +22,7 @@ import {
   useInviteMember,
   useRemoveMember,
   useRevokeInvitation,
+  useTransferOwnership,
 } from "../hooks/useMembers";
 import type { TeamMember } from "../../tasks/types";
 import { notifyError } from "@/lib/notify";
@@ -29,10 +31,14 @@ import { displayName, formatDate } from "@/lib/format";
 export function MembersDialog({
   projectId,
   team,
+  ownerId,
 }: {
   projectId: number;
   team: TeamMember[];
+  /** Null for older projects whose owner account is gone: everyone then has owner rights. */
+  ownerId: number | null;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const { data: currentUser } = useCurrentUser();
@@ -40,6 +46,8 @@ export function MembersDialog({
   const invite = useInviteMember(projectId);
   const revoke = useRevokeInvitation(projectId);
   const removeMember = useRemoveMember(projectId);
+  const transfer = useTransferOwnership(projectId);
+  const isOwner = ownerId === null || ownerId === currentUser?.id;
 
   function copy(url: string) {
     navigator.clipboard
@@ -71,10 +79,30 @@ export function MembersDialog({
 
   function handleRemove(member: TeamMember) {
     const name = displayName(member);
-    if (!window.confirm(`Remove ${name} from this project? They will lose access.`)) return;
+    const leaving = member.id === currentUser?.id;
+    const question = leaving
+      ? "Leave this project? You will lose access until someone invites you again."
+      : `Remove ${name} from this project? They will lose access.`;
+    if (!window.confirm(question)) return;
     removeMember.mutate(member.id, {
-      onSuccess: () => toast.success(`${name} removed`),
-      onError: (error) => notifyError(error, "Failed to remove member"),
+      onSuccess: () => {
+        if (leaving) {
+          toast.success("You left the project");
+          router.push("/projects");
+        } else {
+          toast.success(`${name} removed`);
+        }
+      },
+      onError: (error) => notifyError(error, leaving ? "Failed to leave the project" : "Failed to remove member"),
+    });
+  }
+
+  function handleMakeOwner(member: TeamMember) {
+    const name = displayName(member);
+    if (!window.confirm(`Make ${name} the owner? Only they will be able to rename or delete the project and manage members.`)) return;
+    transfer.mutate(member.id, {
+      onSuccess: () => toast.success(`${name} is now the owner`),
+      onError: (error) => notifyError(error, "Failed to change the owner"),
     });
   }
 
@@ -90,23 +118,27 @@ export function MembersDialog({
         <DialogHeader>
           <DialogTitle>Project members</DialogTitle>
           <DialogDescription>
-            Invite people by email. They join once they accept the invitation.
+            {isOwner
+              ? "Invite people by email. They join once they accept the invitation."
+              : "Only the project owner can invite or remove people."}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={sendInvite} className="flex gap-2">
-          <Input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="teammate@example.com"
-          />
-          <Button type="submit" disabled={invite.isPending}>
-            <MailIcon className="size-4" />
-            {invite.isPending ? "Sending…" : "Invite"}
-          </Button>
-        </form>
+        {isOwner && (
+          <form onSubmit={sendInvite} className="flex gap-2">
+            <Input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="teammate@example.com"
+            />
+            <Button type="submit" disabled={invite.isPending}>
+              <MailIcon className="size-4" />
+              {invite.isPending ? "Sending…" : "Invite"}
+            </Button>
+          </form>
+        )}
 
         <div className="space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -126,12 +158,31 @@ export function MembersDialog({
                     {member.id === currentUser?.id && (
                       <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>
                     )}
+                    {member.id === ownerId && (
+                      <span className="ml-1.5 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                        Owner
+                      </span>
+                    )}
                   </p>
                   {member.name && (
                     <p className="truncate text-xs text-muted-foreground">{member.email}</p>
                   )}
                 </div>
-                {team.length > 1 && (
+                {isOwner && ownerId !== null && member.id !== ownerId && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-xs text-muted-foreground"
+                    onClick={() => handleMakeOwner(member)}
+                    disabled={transfer.isPending}
+                  >
+                    Make owner
+                  </Button>
+                )}
+                {/* The owner can't leave (hand ownership over first); others can leave; only the owner removes people. */}
+                {team.length > 1 &&
+                  member.id !== ownerId &&
+                  (isOwner || member.id === currentUser?.id) && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -147,7 +198,7 @@ export function MembersDialog({
           </ul>
         </div>
 
-        {invitations.length > 0 && (
+        {isOwner && invitations.length > 0 && (
           <>
             <Separator />
             <div className="space-y-2">

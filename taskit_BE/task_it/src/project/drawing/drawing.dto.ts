@@ -1,18 +1,16 @@
-import { IsInt, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsOptional } from 'class-validator';
+import { Id, LIMITS, Text } from '../../common/validation';
 
 export class CreateDrawingDto {
-  @IsInt()
+  @Id()
   projectId: number;
 
-  @IsString()
-  @IsNotEmpty()
+  @Text(LIMITS.boardName)
   name: string;
 }
 
 export class UpdateDrawingDto {
-  @IsString()
-  @IsNotEmpty()
-  @IsOptional()
+  @Text(LIMITS.boardName, { optional: true })
   name?: string;
 
   @IsOptional()

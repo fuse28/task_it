@@ -33,7 +33,7 @@ export class InvitationService {
     rawEmail: string,
     inviter: { id: number; name?: string | null; email: string },
   ) {
-    await this.projectAccess.assertProjectMember(inviter.id, projectId);
+    await this.projectAccess.assertProjectOwner(inviter.id, projectId);
     const email = rawEmail.trim().toLowerCase();
 
     const alreadyMember = await this.prisma.project.findFirst({
@@ -104,7 +104,7 @@ export class InvitationService {
   }
 
   async revoke(projectId: number, invitationId: number, userId: number) {
-    await this.projectAccess.assertProjectMember(userId, projectId);
+    await this.projectAccess.assertProjectOwner(userId, projectId);
     const result = await this.prisma.projectInvitation.deleteMany({
       where: { id: invitationId, projectId },
     });
@@ -158,38 +158,45 @@ export class InvitationService {
     };
   }
 
+  /** The owner removes anyone else; any member can remove themselves (leave). */
   async removeMember(
     projectId: number,
     memberId: number,
     actingUserId: number,
   ) {
-    await this.projectAccess.assertProjectMember(actingUserId, projectId);
+    if (memberId === actingUserId) {
+      await this.projectAccess.assertProjectMember(actingUserId, projectId);
+    } else {
+      await this.projectAccess.assertProjectOwner(actingUserId, projectId);
+    }
     const project = await this.prisma.project.findUniqueOrThrow({
       where: { id: projectId },
-      select: { team: { select: { id: true } } },
+      select: { ownerId: true, team: { select: { id: true } } },
     });
     if (!project.team.some((m) => m.id === memberId)) {
       throw new NotFoundException('Member not found');
     }
-    if (project.team.length === 1) {
+    // The owner always stays, so a project can never end up with nobody able to open it.
+    if (project.ownerId === memberId) {
+      throw new BadRequestException(
+        "The owner can't leave the project. Make another member the owner first, or delete the project.",
+      );
+    }
+    if (project.ownerId === null && project.team.length === 1) {
       throw new BadRequestException('A project needs at least one member');
     }
 
-    const assigned = await this.prisma.task.findMany({
-      where: {
-        assignees: { some: { id: memberId } },
-        stage: { section: { projectId } },
-      },
-      select: { id: true },
-    });
-
     await this.prisma.$transaction([
-      ...assigned.map((t) =>
-        this.prisma.task.update({
-          where: { id: t.id },
-          data: { assignees: { disconnect: { id: memberId } } },
-        }),
-      ),
+      // Unassign them from this project's tasks in one statement.
+      this.prisma.$executeRaw`
+        DELETE FROM "public"."_TaskAssignees" ta
+        USING "public"."Task" t, "public"."Stage" st, "public"."Section" se
+        WHERE ta."A" = t."id" AND t."stageId" = st."id" AND st."sectionId" = se."id"
+          AND se."projectId" = ${projectId} AND ta."B" = ${memberId}`,
+      // Links they sent stop working, so a removed member can't let themselves back in.
+      this.prisma.projectInvitation.deleteMany({
+        where: { projectId, invitedById: memberId },
+      }),
       this.prisma.project.update({
         where: { id: projectId },
         data: { team: { disconnect: { id: memberId } } },

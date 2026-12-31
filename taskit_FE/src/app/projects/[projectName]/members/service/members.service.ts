@@ -45,6 +45,11 @@ export async function removeMember(projectId: number, userId: number) {
   return res.data;
 }
 
+export async function transferOwnership(projectId: number, userId: number) {
+  const res = await API.put(`/projects/${projectId}/owner`, { userId });
+  return res.data;
+}
+
 export async function getInvitationPreview(token: string): Promise<InvitationPreview> {
   const res = await API.get(`/invitations/${token}`);
   return res.data;

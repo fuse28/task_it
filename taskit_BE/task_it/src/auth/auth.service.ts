@@ -29,6 +29,12 @@ const hashToken = (token: string) =>
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
+/**
+ * Compared against when the email has no password, so a wrong email takes as long as a wrong
+ * password and response times don't reveal which emails are registered.
+ */
+const DUMMY_HASH = bcrypt.hashSync('timing-equaliser', 12);
+
 const makePublicId = (prefix: string) => `${prefix}-${uuidv4().slice(0, 8)}`;
 
 @Injectable()
@@ -45,22 +51,36 @@ export class AuthService {
    */
   async register(dto: CreateUserDto) {
     const email = normalizeEmail(dto.email);
-    if (await this.findByEmail(email)) {
+    const existing = await this.findByEmail(email);
+    if (existing?.emailVerifiedAt) {
       throw new ConflictException('User with this email already exists');
     }
 
-    const user = await this.prisma.user.create({
-      data: {
-        publicId: makePublicId('LOC'),
-        email,
-        password: await bcrypt.hash(dto.password, 12),
-        name: dto.name.trim(),
-        accountType: dto.accountType,
-        provider: 'local',
-        providerId: `local-${uuidv4()}`,
-      },
-      select: { id: true, email: true, name: true, accountType: true },
-    });
+    const details = {
+      password: await bcrypt.hash(dto.password, 12),
+      name: dto.name.trim(),
+      accountType: dto.accountType,
+    };
+    const select = { id: true, email: true, name: true, accountType: true };
+    // An unconfirmed account proves nothing about who owns the address: someone may have
+    // registered another person's email first. Signing up again replaces its password and
+    // details, and only whoever opens the new link (the inbox owner) can confirm it.
+    const user = existing
+      ? await this.prisma.user.update({
+          where: { id: existing.id },
+          data: { ...details, provider: 'local' },
+          select,
+        })
+      : await this.prisma.user.create({
+          data: {
+            ...details,
+            publicId: makePublicId('LOC'),
+            email,
+            provider: 'local',
+            providerId: `local-${uuidv4()}`,
+          },
+          select,
+        });
     await this.emailLinks.send(user, 'verify_email');
     return { user, verificationRequired: true };
   }
@@ -112,6 +132,9 @@ export class AuthService {
           provider: 'google',
           providerId: googleId,
           emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+          // An unconfirmed account's password may have been set by someone who registered
+          // this address first; Google just proved who owns it, so drop that password.
+          ...(user.emailVerifiedAt ? {} : { password: null }),
         },
       });
     }
@@ -125,7 +148,11 @@ export class AuthService {
   async login(rawEmail: string, password: string) {
     const user = await this.findByEmail(normalizeEmail(rawEmail));
     // Google-only accounts have no password, so they fail here like a wrong password.
-    if (!user?.password || !(await bcrypt.compare(password, user.password))) {
+    const matches = await bcrypt.compare(
+      password,
+      user?.password || DUMMY_HASH,
+    );
+    if (!user?.password || !matches) {
       throw new UnauthorizedException('Invalid credentials');
     }
     // Checked only after the password, so this never tells a stranger whether an email is registered.

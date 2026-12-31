@@ -1,10 +1,10 @@
+import { IdPipe } from '../../common/id.pipe';
 import {
   Body,
   Controller,
   Delete,
   Get,
   Param,
-  ParseIntPipe,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -21,7 +21,7 @@ export class InvitationController {
   @UseGuards(JwtAuthGuard)
   @Post('projects/:projectId/invitations')
   create(
-    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('projectId', IdPipe) projectId: number,
     @Body() dto: CreateInvitationDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -31,7 +31,7 @@ export class InvitationController {
   @UseGuards(JwtAuthGuard)
   @Get('projects/:projectId/invitations')
   list(
-    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('projectId', IdPipe) projectId: number,
     @CurrentUser() user: AuthUser,
   ) {
     return this.invitationService.list(projectId, user.id);
@@ -40,8 +40,8 @@ export class InvitationController {
   @UseGuards(JwtAuthGuard)
   @Delete('projects/:projectId/invitations/:id')
   revoke(
-    @Param('projectId', ParseIntPipe) projectId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('projectId', IdPipe) projectId: number,
+    @Param('id', IdPipe) id: number,
     @CurrentUser() user: AuthUser,
   ) {
     return this.invitationService.revoke(projectId, id, user.id);
@@ -50,8 +50,8 @@ export class InvitationController {
   @UseGuards(JwtAuthGuard)
   @Delete('projects/:projectId/members/:userId')
   removeMember(
-    @Param('projectId', ParseIntPipe) projectId: number,
-    @Param('userId', ParseIntPipe) userId: number,
+    @Param('projectId', IdPipe) projectId: number,
+    @Param('userId', IdPipe) userId: number,
     @CurrentUser() user: AuthUser,
   ) {
     return this.invitationService.removeMember(projectId, userId, user.id);

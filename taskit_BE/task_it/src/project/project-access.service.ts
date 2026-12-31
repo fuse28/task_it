@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -20,6 +21,22 @@ export class ProjectAccessService {
       select: { id: true },
     });
     if (!project) throw new NotFoundException('Project not found');
+    return projectId;
+  }
+
+  /**
+   * Owner-only actions: rename/delete the project, manage invitations, remove other members.
+   * A project whose owner account is gone (ownerId null) falls back to any member.
+   */
+  async assertProjectOwner(userId: number, projectId: number) {
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, team: { some: { id: userId } } },
+      select: { ownerId: true },
+    });
+    if (!project) throw new NotFoundException('Project not found');
+    if (project.ownerId !== null && project.ownerId !== userId) {
+      throw new ForbiddenException('Only the project owner can do this');
+    }
     return projectId;
   }
 

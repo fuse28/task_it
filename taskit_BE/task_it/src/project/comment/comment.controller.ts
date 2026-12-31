@@ -1,3 +1,4 @@
+import { IdPipe } from '../../common/id.pipe';
 import {
   Body,
   Controller,
@@ -20,12 +21,12 @@ export class CommentController {
 
   @Post('tasks/:taskId/comments')
   create(
-    @Param('taskId') taskId: string,
+    @Param('taskId', IdPipe) taskId: number,
     @Body() dto: CreateCommentDto,
     @CurrentUser() user: AuthUser,
   ) {
     return this.commentService.create(
-      Number(taskId),
+      taskId,
       user.id,
       dto.content,
       dto.mentionedUserIds,
@@ -34,12 +35,12 @@ export class CommentController {
 
   @Put('comments/:id')
   update(
-    @Param('id') id: string,
+    @Param('id', IdPipe) id: number,
     @Body() dto: UpdateCommentDto,
     @CurrentUser() user: AuthUser,
   ) {
     return this.commentService.update(
-      Number(id),
+      id,
       user.id,
       dto.content,
       dto.mentionedUserIds,
@@ -47,7 +48,7 @@ export class CommentController {
   }
 
   @Delete('comments/:id')
-  delete(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.commentService.delete(Number(id), user.id);
+  delete(@Param('id', IdPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.commentService.delete(id, user.id);
   }
 }

@@ -1,10 +1,10 @@
+import { IdPipe } from '../../common/id.pipe';
 import {
   Body,
   Controller,
   Delete,
   Get,
   Param,
-  ParseIntPipe,
   Post,
   Put,
   UseGuards,
@@ -23,23 +23,20 @@ export class TaskController {
 
   @Get('stage/:stageId')
   findAll(
-    @Param('stageId', ParseIntPipe) stageId: number,
+    @Param('stageId', IdPipe) stageId: number,
     @CurrentUser() user: AuthUser,
   ) {
     return this.taskService.findAll(stageId, user.id);
   }
 
   @Get(':id')
-  findOne(
-    @Param('id', ParseIntPipe) id: number,
-    @CurrentUser() user: AuthUser,
-  ) {
+  findOne(@Param('id', IdPipe) id: number, @CurrentUser() user: AuthUser) {
     return this.taskService.findOne(id, user.id);
   }
 
   @Post('stage/:stageId')
   create(
-    @Param('stageId', ParseIntPipe) stageId: number,
+    @Param('stageId', IdPipe) stageId: number,
     @Body() dto: CreateTitleDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -53,7 +50,7 @@ export class TaskController {
 
   @Put(':id/move')
   move(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: MoveTaskDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -62,7 +59,7 @@ export class TaskController {
 
   @Put(':id')
   update(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: UpdateTaskDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -70,7 +67,7 @@ export class TaskController {
   }
 
   @Delete(':id')
-  delete(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+  delete(@Param('id', IdPipe) id: number, @CurrentUser() user: AuthUser) {
     return this.taskService.delete(id, user.id);
   }
 }

@@ -1,10 +1,10 @@
+import { IdPipe } from '../../common/id.pipe';
 import {
   Body,
   Controller,
   Delete,
   Get,
   Param,
-  ParseIntPipe,
   Post,
   Put,
   UseGuards,
@@ -26,7 +26,7 @@ export class StageController {
 
   @Get('section/:sectionId')
   findAll(
-    @Param('sectionId', ParseIntPipe) sectionId: number,
+    @Param('sectionId', IdPipe) sectionId: number,
     @CurrentUser() user: AuthUser,
   ) {
     return this.stageService.findAll(sectionId, user.id);
@@ -34,7 +34,7 @@ export class StageController {
 
   @Post('section/:sectionId')
   create(
-    @Param('sectionId', ParseIntPipe) sectionId: number,
+    @Param('sectionId', IdPipe) sectionId: number,
     @Body() dto: CreateTitleDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -43,7 +43,7 @@ export class StageController {
 
   @Put(':id/move')
   move(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: MovePositionDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -52,7 +52,7 @@ export class StageController {
 
   @Put(':id')
   update(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', IdPipe) id: number,
     @Body() dto: UpdateTitleDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -60,7 +60,7 @@ export class StageController {
   }
 
   @Delete(':id')
-  delete(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+  delete(@Param('id', IdPipe) id: number, @CurrentUser() user: AuthUser) {
     return this.stageService.delete(id, user.id);
   }
 }

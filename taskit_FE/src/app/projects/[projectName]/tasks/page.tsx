@@ -35,6 +35,7 @@ export default function TaskPage() {
             name={project.name}
             description={project.description}
             team={project.team ?? []}
+            ownerId={project.ownerId}
           />
         ) : (
           <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">

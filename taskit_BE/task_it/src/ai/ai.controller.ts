@@ -1,11 +1,5 @@
-import {
-  Body,
-  Controller,
-  Param,
-  ParseIntPipe,
-  Post,
-  UseGuards,
-} from '@nestjs/common';
+import { IdPipe } from '../common/id.pipe';
+import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../common/current-user.decorator';
 import type { AuthUser } from '../common/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -24,7 +18,7 @@ export class AiController {
   // Send a message. Returns either a final answer or { status: "awaiting_approval", proposals }.
   @Post('projects/:projectId/chat')
   chat(
-    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('projectId', IdPipe) projectId: number,
     @Body() dto: ChatDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -34,7 +28,7 @@ export class AiController {
   // Answer a paused run: approve some proposals (the rest are declined) and continue.
   @Post('projects/:projectId/chat/resume')
   resume(
-    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('projectId', IdPipe) projectId: number,
     @Body() dto: ResumeDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -48,7 +42,7 @@ export class AiController {
 
   @Post('projects/:projectId/plan-tasks')
   planTasks(
-    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('projectId', IdPipe) projectId: number,
     @Body() dto: PlanTasksDto,
     @CurrentUser() user: AuthUser,
   ) {
@@ -57,7 +51,7 @@ export class AiController {
 
   @Post('projects/:projectId/apply-plan')
   applyPlan(
-    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('projectId', IdPipe) projectId: number,
     @Body() dto: ApplyPlanDto,
     @CurrentUser() user: AuthUser,
   ) {

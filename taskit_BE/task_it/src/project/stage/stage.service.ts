@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { userSelect } from '../../common/selects';
+import {
+  applyOrder,
+  lockLists,
+  nextPosition,
+  orderWith,
+  renumber,
+} from '../../common/ordering';
 import { ProjectAccessService } from '../project-access.service';
 import { UpdateTitleDto } from '../../common/dto';
 
@@ -27,14 +34,15 @@ export class StageService {
 
   async create(sectionId: number, title: string, userId: number) {
     await this.projectAccess.assertSectionMember(userId, sectionId);
-    const count = await this.prisma.stage.count({ where: { sectionId } });
-
-    return this.prisma.stage.create({
-      data: {
-        sectionId,
-        title,
-        position: count,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await lockLists(tx, 'stage', [sectionId]);
+      return tx.stage.create({
+        data: {
+          sectionId,
+          title,
+          position: await nextPosition(tx, 'stage', sectionId),
+        },
+      });
     });
   }
 
@@ -49,31 +57,35 @@ export class StageService {
   /** Reorder a stage inside its section, re-indexing its siblings. */
   async move(id: number, position: number, userId: number) {
     await this.projectAccess.assertStageMember(userId, id);
-    const stage = await this.prisma.stage.findUniqueOrThrow({
+    const { sectionId } = await this.prisma.stage.findUniqueOrThrow({
       where: { id },
       select: { sectionId: true },
     });
     return this.prisma.$transaction(async (tx) => {
-      const siblings = await tx.stage.findMany({
-        where: { sectionId: stage.sectionId, NOT: { id } },
-        orderBy: { position: 'asc' },
-        select: { id: true },
-      });
-      const ordered = siblings.map((s) => s.id);
-      ordered.splice(Math.min(position, ordered.length), 0, id);
-      await Promise.all(
-        ordered.map((stageId, i) =>
-          tx.stage.update({ where: { id: stageId }, data: { position: i } }),
-        ),
+      await lockLists(tx, 'stage', [sectionId]);
+      const { ids, index } = await orderWith(
+        tx,
+        'stage',
+        sectionId,
+        id,
+        position,
       );
-      return { id, position: ordered.indexOf(id) };
+      await applyOrder(tx, 'stage', ids);
+      return { id, position: index };
     });
   }
 
   async delete(id: number, userId: number) {
     await this.projectAccess.assertStageMember(userId, id);
-    return this.prisma.stage.delete({
+    const { sectionId } = await this.prisma.stage.findUniqueOrThrow({
       where: { id },
+      select: { sectionId: true },
+    });
+    return this.prisma.$transaction(async (tx) => {
+      await lockLists(tx, 'stage', [sectionId]);
+      const deleted = await tx.stage.delete({ where: { id } });
+      await renumber(tx, 'stage', sectionId);
+      return deleted;
     });
   }
 }

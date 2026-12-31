@@ -24,6 +24,7 @@ model User {
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @default(now())
   projects        Project[]           @relation("ProjectTeam")
+  projectsOwned   Project[]           @relation("ProjectOwner")
   assignedTasks   Task[]              @relation("TaskAssignees")
   comments        Comment[]
   mentionedIn     Comment[]           @relation("CommentMentions")
@@ -60,6 +61,10 @@ model Project {
   name         String  // unique per member, not globally (see project.service.ts)
   description  String?
   team         User[]              @relation("ProjectTeam")
+  /// Only the owner can rename or delete the project, manage invitations and remove others.
+  /// Null only if the owner's account was deleted; members then share those rights.
+  ownerId      Int?
+  owner        User?               @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   section      Section[]
   flowDiagrams FlowDiagram[]
   drawings     Drawing[]
@@ -67,6 +72,8 @@ model Project {
   knowledge    KnowledgeChunk[]
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
+
+  @@index([ownerId])
 }
 
 model ProjectInvitation {

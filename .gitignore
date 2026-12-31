@@ -12,3 +12,6 @@ service-account*.json
 # Scratch output
 node_modules
 *.log
+
+# End-to-end test findings (local, not committed)
+/e2e-findings/

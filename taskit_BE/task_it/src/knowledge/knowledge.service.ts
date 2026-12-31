@@ -342,6 +342,36 @@ export class KnowledgeService {
         });
       }
     }
-    return scored.sort((a, b) => b.score - a.score).slice(0, k);
+    scored.sort((a, b) => b.score - a.score);
+
+    // The cached vectors can briefly outlive their source (a task deleted on its own or with its
+    // stage, section or project). Only return passages whose task still exists, so deleted
+    // content (which may have been deleted *because* it was sensitive) is never quoted.
+    const candidates = scored.slice(0, k * 3);
+    const alive = new Set(
+      (
+        await this.prisma.task.findMany({
+          where: { id: { in: [...new Set(candidates.map((h) => h.taskId))] } },
+          select: { id: true },
+        })
+      ).map((t) => t.id),
+    );
+    if (alive.size < new Set(candidates.map((h) => h.taskId)).size) {
+      this.cache.delete(projectId); // reload without the deleted tasks next time
+    }
+    return candidates.filter((h) => alive.has(h.taskId)).slice(0, k);
+  }
+
+  /** Drops the cached vectors of a project, e.g. after a task was deleted. */
+  forgetProject(projectId: number) {
+    this.cache.delete(projectId);
+  }
+
+  /** Removes a deleted comment from the index right away instead of after the re-index delay. */
+  async removeComment(commentId: number, projectId: number) {
+    await this.prisma.knowledgeChunk.deleteMany({
+      where: { sourceType: 'comment', sourceId: commentId },
+    });
+    this.cache.delete(projectId);
   }
 }

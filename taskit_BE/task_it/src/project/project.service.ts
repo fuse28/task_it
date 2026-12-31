@@ -48,6 +48,7 @@ export class ProjectService {
         description: dto.description || null,
         // Teammates join by accepting an emailed invitation.
         team: { connect: { id: creatorId } },
+        owner: { connect: { id: creatorId } },
       },
       include: { team: { select: userSelect } },
     });
@@ -62,12 +63,12 @@ export class ProjectService {
   }
 
   async deleteProject(id: number, userId: number) {
-    await this.projectAccess.assertProjectMember(userId, id);
+    await this.projectAccess.assertProjectOwner(userId, id);
     return this.prisma.project.delete({ where: { id } });
   }
 
   async updateProject(id: number, dto: UpdateProjectDto, userId: number) {
-    await this.projectAccess.assertProjectMember(userId, id);
+    await this.projectAccess.assertProjectOwner(userId, id);
     if (dto.name !== undefined) await this.assertNameFree(userId, dto.name, id);
 
     return this.prisma.project.update({
@@ -82,6 +83,17 @@ export class ProjectService {
     });
   }
 
+  /** Hands the project to another member, e.g. before the owner leaves it. */
+  async transferOwnership(id: number, newOwnerId: number, userId: number) {
+    await this.projectAccess.assertProjectOwner(userId, id);
+    await this.projectAccess.assertAllMembers(id, [newOwnerId]);
+    return this.prisma.project.update({
+      where: { id },
+      data: { ownerId: newOwnerId },
+      include: { team: { select: userSelect } },
+    });
+  }
+
   /**
    * Finds one of the user's projects from its URL slug, e.g. "website-12" (see common/slug.ts).
    * Older links without the id ("website") still work as long as the name is unambiguous.
@@ -91,7 +103,14 @@ export class ProjectService {
       where: { team: { some: { id: userId } } },
       include: { team: { select: userSelect } },
     });
-    const slug = decodeURIComponent(rawSlug).toLowerCase();
+    // Express already decoded the path; this only matters for double-encoded links, and a
+    // malformed one ("%") simply matches nothing instead of throwing a 500.
+    let slug = rawSlug.toLowerCase();
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {
+      /* keep as is */
+    }
     const project =
       projects.find((p) => projectSlug(p) === slug) ??
       projects.find((p) => slugify(p.name) === slug);

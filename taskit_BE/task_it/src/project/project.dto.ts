@@ -1,22 +1,22 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { Id, LIMITS, Text } from '../common/validation';
 
 export class CreateProjectDto {
-  @IsString()
-  @IsNotEmpty()
+  @Text(LIMITS.projectName)
   name: string;
 
-  @IsString()
-  @IsOptional()
+  @Text(LIMITS.projectDescription, { optional: true, allowEmpty: true })
   description?: string;
 }
 
 export class UpdateProjectDto {
-  @IsString()
-  @IsNotEmpty()
-  @IsOptional()
+  @Text(LIMITS.projectName, { optional: true })
   name?: string;
 
-  @IsString()
-  @IsOptional()
+  @Text(LIMITS.projectDescription, { optional: true, allowEmpty: true })
   description?: string;
+}
+
+export class TransferOwnershipDto {
+  @Id()
+  userId: number;
 }
