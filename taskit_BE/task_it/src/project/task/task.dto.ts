@@ -8,7 +8,7 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { Id, LIMITS, Text, cleanText } from '../../common/validation';
+import { Optional, Id, LIMITS, Text, cleanText } from '../../common/validation';
 import { Transform } from 'class-transformer';
 
 export const TASK_PRIORITIES = [
@@ -27,7 +27,7 @@ export class UpdateTaskDto {
   @Text(LIMITS.taskDescription, { optional: true, allowEmpty: true })
   description?: string;
 
-  @IsOptional()
+  @Optional()
   @IsArray()
   @ArrayMaxSize(50)
   @Id({ each: true })
@@ -39,11 +39,11 @@ export class UpdateTaskDto {
   @IsDateString()
   dueDate?: string | null;
 
-  @IsOptional()
+  @Optional()
   @IsIn(TASK_PRIORITIES)
   priority?: (typeof TASK_PRIORITIES)[number];
 
-  @IsOptional()
+  @Optional()
   @IsArray()
   @ArrayMaxSize(20)
   @Transform(({ value }: { value: unknown }) =>

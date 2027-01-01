@@ -1,18 +1,12 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import {
-  IsEmail,
-  IsNotEmpty,
-  IsString,
-  MaxLength,
-  MinLength,
-} from 'class-validator';
+import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { Email, NewPassword } from '../common/validation';
 import { AuthService } from './auth.service';
 import { CreateUserDto } from '../users/user.dto';
 
 export class LoginDto {
-  @IsEmail()
-  @MaxLength(254)
+  @Email()
   email: string;
 
   @IsNotEmpty()
@@ -35,8 +29,20 @@ export class RefreshTokenDto {
   refreshToken: string;
 }
 
+export class VerifyEmailDto {
+  @IsNotEmpty()
+  @IsString()
+  @MaxLength(200)
+  token: string;
+
+  @IsNotEmpty()
+  @IsString()
+  @MaxLength(200)
+  password: string;
+}
+
 export class EmailDto {
-  @IsEmail()
+  @Email()
   email: string;
 }
 
@@ -48,9 +54,7 @@ export class TokenDto {
 }
 
 export class ResetPasswordDto extends TokenDto {
-  @IsString()
-  @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(72, { message: 'Password must be at most 72 characters' })
+  @NewPassword()
   password: string;
 }
 
@@ -109,8 +113,8 @@ export class AuthController {
   @Post('verify-email')
   @Throttle(SIGN_IN_LIMIT)
   @HttpCode(HttpStatus.OK)
-  verifyEmail(@Body() dto: TokenDto) {
-    return this.authService.verifyEmail(dto.token);
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.authService.verifyEmail(dto.token, dto.password);
   }
 
   @Post('forgot-password')

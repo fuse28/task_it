@@ -1,13 +1,16 @@
 import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import {
+  IsEmail,
   IsInt,
   IsNotEmpty,
-  IsOptional,
   IsString,
   Max,
   MaxLength,
   Min,
+  MinLength,
+  ValidateBy,
+  ValidateIf,
 } from 'class-validator';
 import { MAX_ID } from './id.pipe';
 
@@ -35,6 +38,12 @@ export function cleanText(value: unknown) {
 }
 
 /**
+ * The field may be left out, but if it is sent it must be valid. (IsOptional also lets `null`
+ * through every other check, so `{"name": null}` reached the services and caused 500s.)
+ */
+export const Optional = () => ValidateIf((_o, value) => value !== undefined);
+
+/**
  * A user-entered text field: cleaned, required unless `optional`, non-blank unless
  * `allowEmpty`, and at most `max` characters.
  */
@@ -44,7 +53,7 @@ export function Text(
 ) {
   return applyDecorators(
     Transform(({ value }) => cleanText(value)),
-    ...(optional ? [IsOptional()] : []),
+    ...(optional ? [Optional()] : []),
     IsString(),
     ...(allowEmpty
       ? []
@@ -59,5 +68,34 @@ export function Id({ each = false } = {}) {
     IsInt({ each }),
     Min(1, { each }),
     Max(MAX_ID, { each }),
+  );
+}
+
+/** An email address: cleaned like other text first (a broken character used to cause a 500). */
+export function Email() {
+  return applyDecorators(
+    Transform(({ value }) => cleanText(value)),
+    IsEmail({}, { message: 'Enter a valid email address' }),
+    MaxLength(254),
+  );
+}
+
+/**
+ * A new password. bcrypt ignores everything after 72 *bytes*, so 20 emoji (80 bytes) would
+ * silently lose their tail; the limit is on bytes, not characters.
+ */
+export function NewPassword() {
+  return applyDecorators(
+    IsString(),
+    MinLength(8, { message: 'Password must be at least 8 characters' }),
+    ValidateBy({
+      name: 'maxBytes',
+      validator: {
+        validate: (v: unknown) =>
+          typeof v === 'string' && Buffer.byteLength(v, 'utf8') <= 72,
+        defaultMessage: () =>
+          'Password is too long (at most 72 bytes; emoji and accented letters count as several)',
+      },
+    }),
   );
 }

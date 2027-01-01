@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { getSafeRedirect } from "@/lib/redirect";
+import { getSafeRedirect, rememberRedirectForConfirm } from "@/lib/redirect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -62,6 +62,7 @@ export default function Auth() {
   const registerMutation = useMutation({
     mutationFn: (userData: UserRegistrationData) => registerUser(userData),
     onSuccess: (_data, userData) => {
+      rememberRedirectForConfirm(); // e.g. back to the invitation after confirming
       setSentTo(userData.email);
       setMode("login");
       reset({ name: "", email: userData.email, password: "", accountType: undefined });

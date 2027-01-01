@@ -1,9 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { Prisma } from '../../../../generated/prisma';
 import { PrismaService } from '../../prisma/prisma.service';
 import { userSelect } from '../../common/selects';
 import {
   applyOrder,
-  lockLists,
+  changeOrder,
   nextPosition,
   orderWith,
   renumber,
@@ -52,9 +53,11 @@ export class TaskService {
     description: string | undefined,
     userId: number,
   ) {
-    await this.projectAccess.assertStageMember(userId, stageId);
-    const created = await this.prisma.$transaction(async (tx) => {
-      await lockLists(tx, 'task', [stageId]);
+    const projectId = await this.projectAccess.assertStageMember(
+      userId,
+      stageId,
+    );
+    const created = await changeOrder(this.prisma, projectId, async (tx) => {
       return tx.task.create({
         data: {
           stageId,
@@ -71,26 +74,32 @@ export class TaskService {
   async update(id: number, data: UpdateTaskDto, userId: number) {
     const projectId = await this.projectAccess.assertTaskMember(userId, id);
     const { assigneeIds, dueDate, ...rest } = data;
-    if (assigneeIds)
-      await this.projectAccess.assertAllMembers(projectId, assigneeIds);
-
-    const updated = await this.prisma.task.update({
-      where: { id },
-      data: {
-        ...rest,
-        ...(dueDate !== undefined
-          ? { dueDate: dueDate === null ? null : new Date(dueDate) }
-          : {}),
-        ...(assigneeIds
-          ? {
-              assignees: {
-                set: assigneeIds.map((memberId) => ({ id: memberId })),
-              },
-            }
-          : {}),
-      },
-      include: { assignees: { select: userSelect } },
-    });
+    const write = (db: Prisma.TransactionClient) =>
+      db.task.update({
+        where: { id },
+        data: {
+          ...rest,
+          ...(dueDate !== undefined
+            ? { dueDate: dueDate === null ? null : new Date(dueDate) }
+            : {}),
+          ...(assigneeIds
+            ? {
+                assignees: {
+                  set: assigneeIds.map((memberId) => ({ id: memberId })),
+                },
+              }
+            : {}),
+        },
+        include: { assignees: { select: userSelect } },
+      });
+    // Assigning is checked and written under the membership lock, so someone being removed at
+    // that moment can't stay assigned (and keep seeing the task on their dashboard).
+    const updated = assigneeIds
+      ? await this.projectAccess.withMembershipLock(projectId, async (tx) => {
+          await this.projectAccess.assertAllMembers(projectId, assigneeIds, tx);
+          return write(tx);
+        })
+      : await write(this.prisma);
     this.knowledge.scheduleReindexTask(id);
     return updated;
   }
@@ -105,42 +114,33 @@ export class TaskService {
     if (fromProject !== toProject) {
       throw new BadRequestException('Cannot move a task to another project');
     }
-    const task = await this.prisma.task.findUniqueOrThrow({
-      where: { id },
-      select: { stageId: true },
-    });
-
-    const moved = await this.prisma.$transaction(async (tx) => {
-      await lockLists(tx, 'task', [task.stageId, stageId]);
-      // Re-read inside the lock: a concurrent move may have changed the task's stage.
+    const moved = await changeOrder(this.prisma, fromProject, async (tx) => {
+      // Read inside the lock: a concurrent move may have changed the task's stage.
       const { stageId: fromStageId } = await tx.task.findUniqueOrThrow({
         where: { id },
         select: { stageId: true },
       });
-      if (fromStageId !== task.stageId) {
-        await lockLists(tx, 'task', [fromStageId]);
-      }
       const { ids, index } = await orderWith(tx, 'task', stageId, id, position);
       if (fromStageId !== stageId) {
         await tx.task.update({ where: { id }, data: { stageId } });
       }
       await applyOrder(tx, 'task', ids);
       if (fromStageId !== stageId) await renumber(tx, 'task', fromStageId);
-      return { id, stageId, position: index };
+      return { id, stageId, position: index, fromStageId };
     });
     // The indexed text mentions the task's stage, so a change of stage needs a re-index.
-    if (task.stageId !== stageId) this.knowledge.scheduleReindexTask(id);
-    return moved;
+    if (moved.fromStageId !== stageId) this.knowledge.scheduleReindexTask(id);
+    return { id, stageId, position: moved.position };
   }
 
   async delete(id: number, userId: number) {
     const projectId = await this.projectAccess.assertTaskMember(userId, id);
-    const { stageId } = await this.prisma.task.findUniqueOrThrow({
-      where: { id },
-      select: { stageId: true },
-    });
-    const deleted = await this.prisma.$transaction(async (tx) => {
-      await lockLists(tx, 'task', [stageId]);
+    const deleted = await changeOrder(this.prisma, projectId, async (tx) => {
+      // Read inside the lock: a concurrent move may have changed the task's stage.
+      const { stageId } = await tx.task.findUniqueOrThrow({
+        where: { id },
+        select: { stageId: true },
+      });
       const removed = await tx.task.delete({ where: { id } });
       await renumber(tx, 'task', stageId);
       return removed;

@@ -1,40 +1,75 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma';
+import type { PrismaService } from '../prisma/prisma.service';
 
 /**
  * Keeps the `position` columns of tasks (per stage), stages (per section) and sections
  * (per project) a gap-free 0..n-1 sequence, even when several people drag at once.
  *
- * Every change to an ordering runs in a transaction that first takes a Postgres advisory lock
- * on the parent (the stage, section or project). Concurrent changes to the same list then run
- * one after another instead of interleaving, which is what produced duplicate positions and
- * deadlocks before. Locks are taken in ascending id order, so two moves between the same two
- * stages can't deadlock each other either. They are released when the transaction ends.
+ * Every change to an ordering goes through changeOrder, so concurrent changes in one project
+ * run one after another instead of interleaving, which is what produced duplicate positions
+ * and deadlocks before.
  */
 type Tx = Prisma.TransactionClient;
 export type OrderedKind = 'task' | 'stage' | 'section';
 
 const META = {
-  task: { lockSpace: 1, table: 'Task', parent: 'stageId' },
-  stage: { lockSpace: 2, table: 'Stage', parent: 'sectionId' },
-  section: { lockSpace: 3, table: 'Section', parent: 'projectId' },
+  task: { table: 'Task', parent: 'stageId' },
+  stage: { table: 'Stage', parent: 'sectionId' },
+  section: { table: 'Section', parent: 'projectId' },
 } as const;
+
+/** Advisory-lock namespace for "ordering of project N" (keys: this, projectId). */
+const LOCK_SPACE = 4;
 
 const tableOf = (kind: OrderedKind) =>
   Prisma.raw(`"public"."${META[kind].table}"`);
 const parentOf = (kind: OrderedKind) => Prisma.raw(`"${META[kind].parent}"`);
 
-/** Locks the lists (by parent id) that this transaction is about to change. */
-export async function lockLists(
-  tx: Tx,
-  kind: OrderedKind,
-  parentIds: number[],
-) {
-  for (const id of [...new Set(parentIds)].sort((a, b) => a - b)) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${META[kind].lockSpace}::int, ${id}::int)`;
+/** Most ordering changes allowed to wait for one project at a time. */
+const MAX_QUEUED = 100;
+const queues = new Map<number, { tail: Promise<unknown>; size: number }>();
+
+/**
+ * Runs a change to any ordering in a project (tasks, stages or sections).
+ *
+ * Changes for one project run one at a time: first in an in-process queue, where waiting costs
+ * no database connection (a burst of drags used to fill the pool with transactions blocked on
+ * a lock, so other users' requests timed out), then inside a transaction holding one advisory
+ * lock per project, which also covers a second server instance. A single lock per project
+ * means there is no lock order to get wrong, so moves can't deadlock.
+ */
+export async function changeOrder<T>(
+  prisma: PrismaService,
+  projectId: number,
+  change: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  const queue = queues.get(projectId) ?? { tail: Promise.resolve(), size: 0 };
+  if (queue.size >= MAX_QUEUED) {
+    throw new ServiceUnavailableException(
+      'Too many changes at once in this project. Please try again.',
+    );
+  }
+  queue.size++;
+  queues.set(projectId, queue);
+  const run = queue.tail.then(() =>
+    prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_SPACE}::int, ${projectId}::int)`;
+        return change(tx);
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    ),
+  );
+  queue.tail = run.catch(() => undefined);
+  try {
+    return await run;
+  } finally {
+    if (--queue.size === 0) queues.delete(projectId);
   }
 }
 
-/** Position for a new item at the end of a list. Call after lockLists. */
+/** Position for a new item at the end of a list. Call inside changeOrder. */
 export async function nextPosition(
   tx: Tx,
   kind: OrderedKind,

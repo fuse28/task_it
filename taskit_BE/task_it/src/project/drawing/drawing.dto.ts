@@ -10,6 +10,9 @@ export class CreateDrawingDto {
 }
 
 export class UpdateDrawingDto {
+  /** Free-form JSON: kept out of class-transformer (see AppValidationPipe). */
+  static readonly rawJsonFields = ['data'] as const;
+
   @Text(LIMITS.boardName, { optional: true })
   name?: string;
 

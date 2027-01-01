@@ -169,39 +169,40 @@ export class InvitationService {
     } else {
       await this.projectAccess.assertProjectOwner(actingUserId, projectId);
     }
-    const project = await this.prisma.project.findUniqueOrThrow({
-      where: { id: projectId },
-      select: { ownerId: true, team: { select: { id: true } } },
-    });
-    if (!project.team.some((m) => m.id === memberId)) {
-      throw new NotFoundException('Member not found');
-    }
-    // The owner always stays, so a project can never end up with nobody able to open it.
-    if (project.ownerId === memberId) {
-      throw new BadRequestException(
-        "The owner can't leave the project. Make another member the owner first, or delete the project.",
-      );
-    }
-    if (project.ownerId === null && project.team.length === 1) {
-      throw new BadRequestException('A project needs at least one member');
-    }
+    return this.projectAccess.withMembershipLock(projectId, async (tx) => {
+      // Read under the lock, so ownership can't be handed to this member meanwhile.
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id: projectId },
+        select: { ownerId: true, team: { select: { id: true } } },
+      });
+      if (!project.team.some((m) => m.id === memberId)) {
+        throw new NotFoundException('Member not found');
+      }
+      // The owner always stays, so a project can never end up with nobody able to open it.
+      if (project.ownerId === memberId) {
+        throw new BadRequestException(
+          "The owner can't leave the project. Make another member the owner first, or delete the project.",
+        );
+      }
+      if (project.ownerId === null && project.team.length === 1) {
+        throw new BadRequestException('A project needs at least one member');
+      }
 
-    await this.prisma.$transaction([
       // Unassign them from this project's tasks in one statement.
-      this.prisma.$executeRaw`
+      await tx.$executeRaw`
         DELETE FROM "public"."_TaskAssignees" ta
         USING "public"."Task" t, "public"."Stage" st, "public"."Section" se
         WHERE ta."A" = t."id" AND t."stageId" = st."id" AND st."sectionId" = se."id"
-          AND se."projectId" = ${projectId} AND ta."B" = ${memberId}`,
+          AND se."projectId" = ${projectId} AND ta."B" = ${memberId}`;
       // Links they sent stop working, so a removed member can't let themselves back in.
-      this.prisma.projectInvitation.deleteMany({
+      await tx.projectInvitation.deleteMany({
         where: { projectId, invitedById: memberId },
-      }),
-      this.prisma.project.update({
+      });
+      await tx.project.update({
         where: { id: projectId },
         data: { team: { disconnect: { id: memberId } } },
-      }),
-    ]);
-    return { success: true };
+      });
+      return { success: true };
+    });
   }
 }

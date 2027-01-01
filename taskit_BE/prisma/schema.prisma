@@ -41,6 +41,12 @@ model EmailToken {
   tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
+  /// For verify_email links created by a signup: the password hash, name and account type chosen
+  /// in THAT signup. They are applied to the account only when this link is confirmed (with the
+  /// same password), so re-registering someone else's unconfirmed address gains nothing.
+  passwordHash String?
+  name         String?
+  accountType  String?
   createdAt DateTime  @default(now())
 
   @@index([userId, purpose])

@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '../../../generated/prisma';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -82,11 +83,32 @@ export class ProjectAccessService {
     return this.check(userId, drawing?.projectId, 'Drawing');
   }
 
+  /**
+   * Runs a change to who is on a project, who owns it, or who is assigned in it, while holding
+   * a lock on the project row. Checks made inside `change` then can't be overtaken by a
+   * concurrent change (e.g. transferring ownership to someone who is leaving at that moment).
+   */
+  async withMembershipLock<T>(
+    projectId: number,
+    change: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "public"."Project" WHERE "id" = ${projectId} FOR UPDATE`;
+      if (locked.length === 0) throw new NotFoundException('Project not found');
+      return change(tx);
+    });
+  }
+
   /** Assignees and @mentions must be people on the project, not any account in the system. */
-  async assertAllMembers(projectId: number, userIds: number[]) {
+  async assertAllMembers(
+    projectId: number,
+    userIds: number[],
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
     const unique = [...new Set(userIds)];
     if (unique.length === 0) return;
-    const found = await this.prisma.user.count({
+    const found = await db.user.count({
       where: { id: { in: unique }, projects: { some: { id: projectId } } },
     });
     if (found !== unique.length) {

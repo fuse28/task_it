@@ -1,13 +1,17 @@
 "use client";
 
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useMutation } from "@tanstack/react-query";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useForm } from "react-hook-form";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2Icon, MailWarningIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { AuthLayout } from "@/components/AuthLayout";
+import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
+import { AuthHeading, AuthLayout, AuthNotice } from "@/components/AuthLayout";
+import { takeRedirectAfterConfirm } from "@/lib/redirect";
 import { verifyEmail } from "../services/auth.service";
 
 function Result({
@@ -40,27 +44,52 @@ function Result({
 
 function VerifyEmail() {
   const token = useSearchParams().get("token");
-  const verify = useMutation({ mutationFn: (t: string) => verifyEmail(t) });
-  // A link works once, so send it once (React runs effects twice in development).
-  const sent = useRef(false);
-
-  useEffect(() => {
-    if (token && !sent.current) {
-      sent.current = true;
-      verify.mutate(token);
-    }
-  }, [token, verify]);
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { register, handleSubmit, formState: { errors } } = useForm<{ password: string }>();
+  const verify = useMutation({
+    mutationFn: (password: string) => verifyEmail(token ?? "", password),
+    onSuccess: () => {
+      queryClient.clear(); // never show data cached for a previous account
+      router.push(takeRedirectAfterConfirm());
+    },
+  });
 
   if (!token) {
     return <Result icon={<MailWarningIcon className="size-7" />} tone="error" title="Link missing" text="Open the confirmation link from your email. You can ask for a new one when you sign in." />;
   }
   if (verify.isSuccess) {
-    return <Result icon={<CheckCircle2Icon className="size-7" />} tone="success" title="Email confirmed" text="Your account is ready. Sign in to get started." />;
+    return <Result icon={<CheckCircle2Icon className="size-7" />} tone="neutral" title="Email confirmed" text="Signing you in…" />;
   }
-  if (verify.isError) {
-    return <Result icon={<MailWarningIcon className="size-7" />} tone="error" title="Couldn't confirm your email" text={verify.error.message} />;
-  }
-  return <Result icon={<Spinner className="size-7" />} tone="neutral" title="Confirming your email…" text="This only takes a moment." />;
+
+  // The password is asked for so that only the person who signed up can finish it: a link
+  // from someone else's signup of this address is useless without their password.
+  return (
+    <form onSubmit={handleSubmit((values) => verify.mutate(values.password))}>
+      <AuthHeading title="Confirm your email" subtitle="Enter the password you chose when you signed up." />
+      {verify.error && <AuthNotice tone="error">{verify.error.message}</AuthNotice>}
+      <div className="mb-2 grid gap-1.5">
+        <Label htmlFor="password">Password</Label>
+        <PasswordInput
+          id="password"
+          autoFocus
+          autoComplete="current-password"
+          {...register("password", { required: "Password is required" })}
+        />
+        {errors.password && <p className="text-sm text-destructive">{errors.password.message}</p>}
+      </div>
+      <Button type="submit" size="lg" variant="brand" disabled={verify.isPending} className="mt-5 w-full">
+        {verify.isPending && <Spinner />}
+        {verify.isPending ? "Confirming…" : "Confirm and sign in"}
+      </Button>
+      <p className="mt-4 text-center text-sm text-muted-foreground">
+        Didn&apos;t sign up?{" "}
+        <Link href="/auth" className="font-medium text-primary hover:underline">
+          Go to sign in
+        </Link>
+      </p>
+    </form>
+  );
 }
 
 export default function VerifyEmailPage() {

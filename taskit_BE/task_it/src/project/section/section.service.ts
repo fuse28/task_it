@@ -3,7 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { userSelect } from '../../common/selects';
 import {
   applyOrder,
-  lockLists,
+  changeOrder,
   nextPosition,
   orderWith,
   renumber,
@@ -39,8 +39,7 @@ export class SectionService {
 
   async create(projectId: number, title: string, userId: number) {
     await this.projectAccess.assertProjectMember(userId, projectId);
-    return this.prisma.$transaction(async (tx) => {
-      await lockLists(tx, 'section', [projectId]);
+    return changeOrder(this.prisma, projectId, async (tx) => {
       return tx.section.create({
         data: {
           title,
@@ -62,8 +61,7 @@ export class SectionService {
   /** Reorder a section inside its project, re-indexing its siblings. */
   async move(id: number, position: number, userId: number) {
     const projectId = await this.projectAccess.assertSectionMember(userId, id);
-    return this.prisma.$transaction(async (tx) => {
-      await lockLists(tx, 'section', [projectId]);
+    return changeOrder(this.prisma, projectId, async (tx) => {
       const { ids, index } = await orderWith(
         tx,
         'section',
@@ -78,8 +76,7 @@ export class SectionService {
 
   async delete(id: number, userId: number) {
     const projectId = await this.projectAccess.assertSectionMember(userId, id);
-    return this.prisma.$transaction(async (tx) => {
-      await lockLists(tx, 'section', [projectId]);
+    return changeOrder(this.prisma, projectId, async (tx) => {
       const deleted = await tx.section.delete({ where: { id } });
       await renumber(tx, 'section', projectId);
       return deleted;

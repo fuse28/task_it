@@ -1,7 +1,51 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProjectAccessService } from '../project-access.service';
 import { CreateFlowDiagramDto, UpdateFlowDiagramDto } from './flow-diagram.dto';
+
+/**
+ * The editor maps over `nodes` and `edges` and reads each node's id, position and data, so a
+ * saved diagram of any other shape crashed the page for every member. Only the shape the
+ * editor relies on is checked; the rest of each node is the editor's own business.
+ */
+function assertDiagramData(data: unknown) {
+  const isObj = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  const ok =
+    isObj(data) &&
+    Array.isArray(data.nodes) &&
+    Array.isArray(data.edges) &&
+    data.nodes.length <= 5_000 &&
+    data.edges.length <= 10_000 &&
+    data.nodes.every(
+      (n) =>
+        isObj(n) &&
+        typeof n.id === 'string' &&
+        isObj(n.position) &&
+        typeof n.position.x === 'number' &&
+        typeof n.position.y === 'number' &&
+        (n.data === undefined ||
+          (isObj(n.data) &&
+            (n.data.points === undefined ||
+              (Array.isArray(n.data.points) &&
+                n.data.points.length <= 1_000 &&
+                n.data.points.every(
+                  (p) =>
+                    Array.isArray(p) &&
+                    p.length === 2 &&
+                    typeof p[0] === 'number' &&
+                    typeof p[1] === 'number',
+                ))))),
+    ) &&
+    data.edges.every(
+      (e) =>
+        isObj(e) &&
+        typeof e.id === 'string' &&
+        typeof e.source === 'string' &&
+        typeof e.target === 'string',
+    );
+  if (!ok) throw new BadRequestException('The diagram data is not valid.');
+}
 
 @Injectable()
 export class FlowDiagramService {
@@ -15,6 +59,14 @@ export class FlowDiagramService {
     return this.prisma.flowDiagram.findMany({
       where: { projectId },
       orderBy: { updatedAt: 'desc' },
+      // Summaries only: the list never needs the (possibly multi-MB) board data.
+      select: {
+        id: true,
+        projectId: true,
+        name: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
   }
 
@@ -32,6 +84,7 @@ export class FlowDiagramService {
 
   async update(id: number, dto: UpdateFlowDiagramDto, userId: number) {
     await this.projectAccess.assertFlowDiagramMember(userId, id);
+    if (dto.data !== undefined) assertDiagramData(dto.data);
     return this.prisma.flowDiagram.update({
       where: { id },
       data: {

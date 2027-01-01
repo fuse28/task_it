@@ -28,7 +28,11 @@ export class DashboardService {
         },
       }),
       this.prisma.task.findMany({
-        where: { assignees: { some: { id: userId } } },
+        where: {
+          assignees: { some: { id: userId } },
+          // Only projects they're still on (a removed member must not keep seeing titles).
+          stage: { section: { project: { team: { some: { id: userId } } } } },
+        },
         orderBy: [
           { dueDate: { sort: 'asc', nulls: 'last' } },
           { updatedAt: 'desc' },

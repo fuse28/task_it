@@ -46,8 +46,18 @@ export const registerUser = (userDetails: UserRegistrationData) =>
 export const resendVerification = (email: string) =>
   authCall(() => API.post("/auth/resend-verification", { email }), "Couldn't send the email. Please try again.");
 
-export const verifyEmail = (token: string) =>
-  authCall(() => API.post("/auth/verify-email", { token }), "Couldn't confirm your email.");
+/**
+ * Confirms the address. The password chosen at signup is required (so a link from someone
+ * else's signup of this address is useless), and on success the user is signed in.
+ */
+export async function verifyEmail(token: string, password: string) {
+  const data = await authCall(
+    () => API.post<SessionResponse>("/auth/verify-email", { token, password }),
+    "Couldn't confirm your email."
+  );
+  saveSession(data);
+  return data;
+}
 
 /** Emails a password reset link (the answer is the same whether or not the account exists). */
 export const forgotPassword = (email: string) =>

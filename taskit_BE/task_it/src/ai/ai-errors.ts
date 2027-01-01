@@ -28,6 +28,21 @@ export function toAiException(error: unknown): HttpException {
 
   const status = e?.status ?? e?.statusCode;
 
+  // Our own database (conversation history) is overloaded or unreachable. Checked before the
+  // timeout rule, because a pool's "timeout exceeded when trying to connect" is not the AI.
+  if (
+    text.includes('too many clients') ||
+    text.includes('remaining connection slots') ||
+    text.includes('when trying to connect') ||
+    e?.code === 'ECONNREFUSED' ||
+    e?.code === '53300' ||
+    e?.code === '57P03'
+  ) {
+    return new ServiceUnavailableException(
+      'The server is busy right now. Please try again in a moment.',
+    );
+  }
+
   // LangGraph stopped a run that kept looping between tools.
   if (e?.name === 'GraphRecursionError' || text.includes('recursion limit')) {
     return new UnprocessableEntityException(

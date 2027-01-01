@@ -5,11 +5,10 @@ import {
   IsArray,
   IsIn,
   IsUUID,
-  IsOptional,
   IsString,
   ValidateNested,
 } from 'class-validator';
-import { Id, Text } from '../common/validation';
+import { Optional, Id, Text } from '../common/validation';
 import { TASK_PRIORITIES } from '../project/task/task.dto';
 
 export class PlanTasksDto {
@@ -27,7 +26,7 @@ export class PlannedTaskDto {
   @Text(2000, { optional: true, allowEmpty: true })
   description?: string;
 
-  @IsOptional()
+  @Optional()
   @IsIn(TASK_PRIORITIES)
   priority?: (typeof TASK_PRIORITIES)[number];
 }
@@ -42,7 +41,7 @@ export class ApplyPlanDto {
 }
 
 export class ChatDto {
-  @IsOptional()
+  @Optional()
   @IsUUID()
   threadId?: string;
 

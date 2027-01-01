@@ -36,6 +36,9 @@ const LINKS: Record<
   },
 };
 
+/** Confirmation emails one account can receive per hour (signups + resends). */
+const MAX_CONFIRMATIONS_PER_HOUR = 5;
+
 const hash = (token: string) =>
   createHash('sha256').update(token).digest('hex');
 
@@ -51,21 +54,48 @@ export class EmailLinksService {
     private mail: MailService,
   ) {}
 
-  /** Replaces any unused link of the same kind and emails a fresh one. */
-  async send(user: { id: number; email: string }, purpose: EmailLinkPurpose) {
+  /**
+   * Emails a fresh link. A reset link replaces any unused reset link.
+   *
+   * Signup confirmations are the exception (`signup` given): each signup's link carries that
+   * signup's own password hash and details, and other pending signups' links stay valid, so
+   * someone re-registering an address can't cancel the real owner's link. To stop that being
+   * used to flood an inbox, an account gets at most MAX_CONFIRMATIONS_PER_HOUR confirmation
+   * emails an hour. Returns false when nothing was sent because of that limit.
+   */
+  async send(
+    user: { id: number; email: string },
+    purpose: EmailLinkPurpose,
+    signup?: { passwordHash: string; name: string; accountType: string },
+  ): Promise<boolean> {
     const link = LINKS[purpose];
     const token = randomBytes(32).toString('base64url');
+    const unused = { userId: user.id, purpose, usedAt: null };
+
+    if (purpose === 'verify_email') {
+      const sentLastHour = await this.prisma.emailToken.count({
+        where: {
+          userId: user.id,
+          purpose,
+          createdAt: { gt: new Date(Date.now() - 60 * 60_000) },
+        },
+      });
+      if (sentLastHour >= MAX_CONFIRMATIONS_PER_HOUR) return false;
+    }
 
     await this.prisma.$transaction([
-      this.prisma.emailToken.deleteMany({
-        where: { userId: user.id, purpose, usedAt: null },
-      }),
+      // A new reset link replaces older ones. Confirmation links never cancel each other:
+      // otherwise anyone could cancel the owner's link by signing up or pressing "resend".
+      ...(purpose === 'reset_password'
+        ? [this.prisma.emailToken.deleteMany({ where: unused })]
+        : []),
       this.prisma.emailToken.create({
         data: {
           userId: user.id,
           purpose,
           tokenHash: hash(token),
           expiresAt: new Date(Date.now() + link.ttlMinutes * 60_000),
+          ...signup,
         },
       }),
     ]);
@@ -82,13 +112,19 @@ export class EmailLinksService {
         note: link.note,
       }),
     });
+    return true;
   }
 
   /**
    * Marks the link as used and returns its user id. Fails if the link is unknown, expired or was
    * already used. The update only succeeds once, so two clicks at the same moment cannot both pass.
    */
-  async consume(token: string, purpose: EmailLinkPurpose): Promise<number> {
+  async consume(token: string, purpose: EmailLinkPurpose) {
+    return (await this.consumeRecord(token, purpose)).userId;
+  }
+
+  /** Like consume, but returns the whole link record (including signup details). */
+  async consumeRecord(token: string, purpose: EmailLinkPurpose) {
     const record = await this.prisma.emailToken.findUnique({
       where: { tokenHash: hash(token) },
     });
@@ -110,6 +146,18 @@ export class EmailLinksService {
           : 'This reset link is invalid or has expired. Request a new one.',
       );
     }
-    return record.userId;
+    return record;
+  }
+
+  /** Looks up a still-usable link without using it up (e.g. to check a password first). */
+  async peek(token: string, purpose: EmailLinkPurpose) {
+    return this.prisma.emailToken.findFirst({
+      where: {
+        tokenHash: hash(token),
+        purpose,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
   }
 }

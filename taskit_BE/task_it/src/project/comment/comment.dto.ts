@@ -1,11 +1,11 @@
-import { ArrayMaxSize, IsArray, IsOptional } from 'class-validator';
-import { Id, LIMITS, Text } from '../../common/validation';
+import { ArrayMaxSize, IsArray } from 'class-validator';
+import { Optional, Id, LIMITS, Text } from '../../common/validation';
 
 export class CreateCommentDto {
   @Text(LIMITS.comment)
   content: string;
 
-  @IsOptional()
+  @Optional()
   @IsArray()
   @ArrayMaxSize(50)
   @Id({ each: true })

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProjectAccessService } from '../project-access.service';
 import { CreateDrawingDto, UpdateDrawingDto } from './drawing.dto';
@@ -15,6 +15,14 @@ export class DrawingService {
     return this.prisma.drawing.findMany({
       where: { projectId },
       orderBy: { updatedAt: 'desc' },
+      // Summaries only: the list never needs the (possibly multi-MB) board data.
+      select: {
+        id: true,
+        projectId: true,
+        name: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
   }
 
@@ -32,11 +40,20 @@ export class DrawingService {
 
   async update(id: number, dto: UpdateDrawingDto, userId: number) {
     await this.projectAccess.assertDrawingMember(userId, id);
+    // `data` skips the usual validators (see AppValidationPipe); the editor needs an object.
+    if (
+      dto.data !== undefined &&
+      (typeof dto.data !== 'object' ||
+        dto.data === null ||
+        Array.isArray(dto.data))
+    ) {
+      throw new BadRequestException('The whiteboard data is not valid.');
+    }
     return this.prisma.drawing.update({
       where: { id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.data !== undefined ? { data: dto.data as object } : {}),
+        ...(dto.data !== undefined ? { data: dto.data } : {}),
       },
     });
   }

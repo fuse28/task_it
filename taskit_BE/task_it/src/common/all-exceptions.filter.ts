@@ -56,6 +56,17 @@ function fromDatabaseMessage(message: string): NormalizedError | null {
   )
     return BUSY;
   if (/deadlock|40P01|could not serialize/i.test(message)) return CONFLICT;
+  // Postgres can't store NUL characters in JSON (e.g. inside whiteboard data).
+  if (
+    /unsupported Unicode escape sequence|22P05|invalid input syntax for type json/i.test(
+      message,
+    )
+  )
+    return {
+      status: 400,
+      error: STATUS_TEXT[400],
+      message: 'The data contains characters that cannot be saved.',
+    };
   return null;
 }
 
@@ -225,6 +236,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         };
       case 'P2034': // transaction write conflict / deadlock
         return CONFLICT;
+      case 'P2028': // could not start a transaction in time (pool busy)
       case 'P2024': // timed out waiting for a connection from the pool
       case 'P2037': // too many database connections
         return BUSY;

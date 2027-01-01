@@ -3,7 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { userSelect } from '../../common/selects';
 import {
   applyOrder,
-  lockLists,
+  changeOrder,
   nextPosition,
   orderWith,
   renumber,
@@ -33,9 +33,11 @@ export class StageService {
   }
 
   async create(sectionId: number, title: string, userId: number) {
-    await this.projectAccess.assertSectionMember(userId, sectionId);
-    return this.prisma.$transaction(async (tx) => {
-      await lockLists(tx, 'stage', [sectionId]);
+    const projectId = await this.projectAccess.assertSectionMember(
+      userId,
+      sectionId,
+    );
+    return changeOrder(this.prisma, projectId, async (tx) => {
       return tx.stage.create({
         data: {
           sectionId,
@@ -56,13 +58,12 @@ export class StageService {
 
   /** Reorder a stage inside its section, re-indexing its siblings. */
   async move(id: number, position: number, userId: number) {
-    await this.projectAccess.assertStageMember(userId, id);
-    const { sectionId } = await this.prisma.stage.findUniqueOrThrow({
-      where: { id },
-      select: { sectionId: true },
-    });
-    return this.prisma.$transaction(async (tx) => {
-      await lockLists(tx, 'stage', [sectionId]);
+    const projectId = await this.projectAccess.assertStageMember(userId, id);
+    return changeOrder(this.prisma, projectId, async (tx) => {
+      const { sectionId } = await tx.stage.findUniqueOrThrow({
+        where: { id },
+        select: { sectionId: true },
+      });
       const { ids, index } = await orderWith(
         tx,
         'stage',
@@ -76,13 +77,12 @@ export class StageService {
   }
 
   async delete(id: number, userId: number) {
-    await this.projectAccess.assertStageMember(userId, id);
-    const { sectionId } = await this.prisma.stage.findUniqueOrThrow({
-      where: { id },
-      select: { sectionId: true },
-    });
-    return this.prisma.$transaction(async (tx) => {
-      await lockLists(tx, 'stage', [sectionId]);
+    const projectId = await this.projectAccess.assertStageMember(userId, id);
+    return changeOrder(this.prisma, projectId, async (tx) => {
+      const { sectionId } = await tx.stage.findUniqueOrThrow({
+        where: { id },
+        select: { sectionId: true },
+      });
       const deleted = await tx.stage.delete({ where: { id } });
       await renumber(tx, 'stage', sectionId);
       return deleted;

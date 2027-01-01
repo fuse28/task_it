@@ -10,6 +10,9 @@ export class CreateFlowDiagramDto {
 }
 
 export class UpdateFlowDiagramDto {
+  /** Free-form JSON: kept out of class-transformer (see AppValidationPipe). */
+  static readonly rawJsonFields = ['data'] as const;
+
   @Text(LIMITS.boardName, { optional: true })
   name?: string;
 

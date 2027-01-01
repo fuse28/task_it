@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -56,33 +57,41 @@ export class AuthService {
       throw new ConflictException('User with this email already exists');
     }
 
-    const details = {
-      password: await bcrypt.hash(dto.password, 12),
-      name: dto.name.trim(),
+    const signup = {
+      passwordHash: await bcrypt.hash(dto.password, 12),
+      name: dto.name,
       accountType: dto.accountType,
     };
     const select = { id: true, email: true, name: true, accountType: true };
     // An unconfirmed account proves nothing about who owns the address: someone may have
-    // registered another person's email first. Signing up again replaces its password and
-    // details, and only whoever opens the new link (the inbox owner) can confirm it.
-    const user = existing
-      ? await this.prisma.user.update({
-          where: { id: existing.id },
-          data: { ...details, provider: 'local' },
-          select,
-        })
-      : await this.prisma.user.create({
-          data: {
-            ...details,
-            publicId: makePublicId('LOC'),
-            email,
-            provider: 'local',
-            providerId: `local-${uuidv4()}`,
-          },
-          select,
-        });
-    await this.emailLinks.send(user, 'verify_email');
-    return { user, verificationRequired: true };
+    // registered another person's email first. So signing up again never changes the account.
+    // Each signup gets its own confirmation link that carries its own password; confirming a
+    // link requires that password and only then applies it. The inbox owner confirms their own
+    // signup; a link from someone else's signup is useless without that person's password.
+    const user =
+      existing ??
+      (await this.prisma.user.create({
+        data: {
+          publicId: makePublicId('LOC'),
+          email,
+          password: signup.passwordHash,
+          name: signup.name,
+          accountType: signup.accountType,
+          provider: 'local',
+          providerId: `local-${uuidv4()}`,
+        },
+        select,
+      }));
+    await this.emailLinks.send(user, 'verify_email', signup);
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        name: signup.name,
+        accountType: signup.accountType,
+      },
+      verificationRequired: true,
+    };
   }
 
   async googleLogin(idToken: string) {
@@ -136,6 +145,10 @@ export class AuthService {
           // this address first; Google just proved who owns it, so drop that password.
           ...(user.emailVerifiedAt ? {} : { password: null }),
         },
+      });
+      // Pending signups for this address (possibly someone else's) can no longer confirm it.
+      await this.prisma.emailToken.deleteMany({
+        where: { userId: user.id, purpose: 'verify_email', usedAt: null },
       });
     }
 
@@ -207,13 +220,63 @@ export class AuthService {
     return { success: true };
   }
 
-  async verifyEmail(token: string) {
-    const userId = await this.emailLinks.consume(token, 'verify_email');
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { emailVerifiedAt: new Date() },
+  /**
+   * Confirms the address with the password chosen in the signup that sent this link, applies
+   * that signup's password and details, and signs the user in. Wrong password: the link stays
+   * usable. A link for an already-confirmed account is rejected like any used link, since
+   * signing up again can't create links for confirmed accounts and the rest are deleted.
+   */
+  async verifyEmail(token: string, password: string) {
+    const invalid = () =>
+      new BadRequestException(
+        'This confirmation link is invalid or has expired. Request a new one from the sign-in page.',
+      );
+    const pending = await this.emailLinks.peek(token, 'verify_email');
+    if (!pending) throw invalid();
+    const user = await this.prisma.user.findUnique({
+      where: { id: pending.userId },
     });
-    return { success: true };
+    if (!user || user.emailVerifiedAt) throw invalid();
+
+    // Links from a resend carry no signup details: they use the account's current password.
+    const expected = pending.passwordHash ?? user.password;
+    if (!expected || !(await bcrypt.compare(password, expected))) {
+      throw new BadRequestException({
+        message:
+          "That isn't the password chosen when this link was requested. Enter the password you signed up with, or sign up again to get a new link.",
+        code: 'CONFIRM_PASSWORD_MISMATCH',
+      });
+    }
+
+    const link = await this.emailLinks.consumeRecord(token, 'verify_email');
+    const [applied] = await this.prisma.$transaction([
+      // Only an account that is still unconfirmed takes the signup's details.
+      this.prisma.user.updateMany({
+        where: { id: link.userId, emailVerifiedAt: null },
+        data: {
+          emailVerifiedAt: new Date(),
+          ...(link.passwordHash
+            ? { password: link.passwordHash, provider: 'local' }
+            : {}),
+          ...(link.name ? { name: link.name } : {}),
+          ...(link.accountType ? { accountType: link.accountType } : {}),
+        },
+      }),
+      // The other pending signups for this address are now void.
+      this.prisma.emailToken.deleteMany({
+        where: { userId: link.userId, purpose: 'verify_email', usedAt: null },
+      }),
+    ]);
+    // Another signup's link was confirmed first (at the same moment): this one lost.
+    if (applied.count !== 1) throw invalid();
+    // Inbox and password are both proven, so sign them in straight away.
+    const confirmed = await this.prisma.user.findUniqueOrThrow({
+      where: { id: link.userId },
+    });
+    return {
+      user: this.publicUser(confirmed),
+      ...(await this.startSession(confirmed.id, confirmed.email)),
+    };
   }
 
   /** Emails a reset link if the account exists. Same answer either way (see resendVerification). */

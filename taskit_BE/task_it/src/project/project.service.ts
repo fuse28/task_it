@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   BadRequestException,
   Injectable,
   NotFoundException,
@@ -86,11 +87,22 @@ export class ProjectService {
   /** Hands the project to another member, e.g. before the owner leaves it. */
   async transferOwnership(id: number, newOwnerId: number, userId: number) {
     await this.projectAccess.assertProjectOwner(userId, id);
-    await this.projectAccess.assertAllMembers(id, [newOwnerId]);
-    return this.prisma.project.update({
-      where: { id },
-      data: { ownerId: newOwnerId },
-      include: { team: { select: userSelect } },
+    return this.projectAccess.withMembershipLock(id, async (tx) => {
+      // Re-checked under the lock: the caller may have just lost ownership, or the new owner
+      // may be leaving at this very moment.
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id },
+        select: { ownerId: true },
+      });
+      if (project.ownerId !== null && project.ownerId !== userId) {
+        throw new ForbiddenException('Only the project owner can do this');
+      }
+      await this.projectAccess.assertAllMembers(id, [newOwnerId], tx);
+      return tx.project.update({
+        where: { id },
+        data: { ownerId: newOwnerId },
+        include: { team: { select: userSelect } },
+      });
     });
   }
 
