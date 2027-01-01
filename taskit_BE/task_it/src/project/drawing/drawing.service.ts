@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProjectAccessService } from '../project-access.service';
 import { CreateDrawingDto, UpdateDrawingDto } from './drawing.dto';
@@ -49,13 +53,26 @@ export class DrawingService {
     ) {
       throw new BadRequestException('The whiteboard data is not valid.');
     }
-    return this.prisma.drawing.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.data !== undefined ? { data: dto.data } : {}),
-      },
-    });
+    const data = {
+      ...(dto.name !== undefined ? { name: dto.name } : {}),
+      ...(dto.data !== undefined ? { data: dto.data } : {}),
+    };
+    if (dto.data !== undefined && dto.baseUpdatedAt) {
+      // Compare-and-set on updatedAt: only saves on top of the version the editor had.
+      const saved = await this.prisma.drawing.updateMany({
+        where: { id, updatedAt: new Date(dto.baseUpdatedAt) },
+        data,
+      });
+      if (saved.count === 0) {
+        throw new ConflictException({
+          message:
+            'Someone else changed this whiteboard while you were editing. Reload the page to see their changes; your latest edits were not saved.',
+          code: 'BOARD_CHANGED',
+        });
+      }
+      return this.prisma.drawing.findUniqueOrThrow({ where: { id } });
+    }
+    return this.prisma.drawing.update({ where: { id }, data });
   }
 
   async delete(id: number, userId: number) {

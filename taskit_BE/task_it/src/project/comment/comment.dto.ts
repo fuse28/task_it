@@ -2,7 +2,7 @@ import { ArrayMaxSize, IsArray } from 'class-validator';
 import { Optional, Id, LIMITS, Text } from '../../common/validation';
 
 export class CreateCommentDto {
-  @Text(LIMITS.comment)
+  @Text(LIMITS.comment, { multiline: true })
   content: string;
 
   @Optional()

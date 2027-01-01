@@ -22,7 +22,7 @@ model User {
   sessions        Session[]
   emailTokens     EmailToken[]
   createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @default(now())
+  updatedAt       DateTime            @default(now()) @updatedAt
   projects        Project[]           @relation("ProjectTeam")
   projectsOwned   Project[]           @relation("ProjectOwner")
   assignedTasks   Task[]              @relation("TaskAssignees")
@@ -34,37 +34,41 @@ model User {
 
 /// One-time links sent by email (verify the address, reset the password). Only a hash of the token is stored.
 model EmailToken {
-  id        Int       @id @default(autoincrement())
-  userId    Int
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  purpose   String // "verify_email" | "reset_password"
-  tokenHash String    @unique
-  expiresAt DateTime
-  usedAt    DateTime?
+  id           Int       @id @default(autoincrement())
+  userId       Int
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose      String // "verify_email" | "reset_password"
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  usedAt       DateTime?
   /// For verify_email links created by a signup: the password hash, name and account type chosen
   /// in THAT signup. They are applied to the account only when this link is confirmed (with the
   /// same password), so re-registering someone else's unconfirmed address gains nothing.
   passwordHash String?
   name         String?
   accountType  String?
-  createdAt DateTime  @default(now())
+  createdAt    DateTime  @default(now())
 
   @@index([userId, purpose])
 }
 
 model Session {
-  id          Int       @id @default(autoincrement())
-  userId      Int
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  refreshHash String
-  revokedAt   DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id                  Int       @id @default(autoincrement())
+  userId              Int
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshHash         String
+  /// Hash of this session's refresh token before the last refresh. Presenting that old token
+  /// again (well after the refresh) means it was copied, so the session is revoked.
+  previousRefreshHash String?
+  rotatedAt           DateTime?
+  revokedAt           DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 }
 
 model Project {
   id           Int                 @id @default(autoincrement())
-  name         String  // unique per member, not globally (see project.service.ts)
+  name         String // unique per member, not globally (see project.service.ts)
   description  String?
   team         User[]              @relation("ProjectTeam")
   /// Only the owner can rename or delete the project, manage invitations and remove others.
@@ -104,7 +108,7 @@ model Section {
   position  Int
   stages    Stage[]
   createdAt DateTime @default(now())
-  updatedAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 model Stage {

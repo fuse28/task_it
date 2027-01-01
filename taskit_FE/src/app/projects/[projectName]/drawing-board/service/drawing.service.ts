@@ -33,7 +33,7 @@ export async function createDrawing(
 
 export async function updateDrawing(
   id: number,
-  data: { name?: string; data?: Partial<TLEditorSnapshot> }
+  data: { name?: string; data?: Partial<TLEditorSnapshot>; baseUpdatedAt?: string }
 ): Promise<DrawingDetail> {
   const res = await API.put(`/drawings/${id}`, data);
   return res.data;

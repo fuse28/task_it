@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TLEditorSnapshot } from "@tldraw/editor";
 import {
@@ -38,15 +39,28 @@ export function useCreateDrawing() {
 
 export function useUpdateDrawing(id: number, projectId: number) {
   const qc = useQueryClient();
+  // Saves go out one at a time, each carrying the version it builds on (baseUpdatedAt), so the
+  // server can refuse a save that would overwrite someone else's changes. Chaining also keeps
+  // our own autosaves from racing each other.
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
   return useMutation({
-    mutationFn: (data: { name?: string; data?: Partial<TLEditorSnapshot> }) =>
-      updateDrawing(id, data),
-    onSuccess: (saved) => {
-      // Patch only the cheap fields. Re-fetching the whole drawing after EVERY autosave would re-download
-      // megabytes for nothing: the editor already holds the newest content.
-      qc.setQueryData<DrawingDetail>(["drawing", id], (old) =>
-        old ? { ...old, name: saved.name, updatedAt: saved.updatedAt } : old
-      );
+    mutationFn: (data: { name?: string; data?: Partial<TLEditorSnapshot> }) => {
+      const run = chain.current
+        .catch(() => undefined)
+        .then(async () => {
+          const base = qc.getQueryData<DrawingDetail>(["drawing", id])?.updatedAt;
+          const saved = await updateDrawing(id, data.data && base ? { ...data, baseUpdatedAt: base } : data);
+          // Patch only the cheap fields. Re-fetching the whole board after EVERY autosave would
+          // re-download megabytes for nothing: the editor already holds the newest content.
+          qc.setQueryData<DrawingDetail>(["drawing", id], (old) =>
+            old ? { ...old, name: saved.name, updatedAt: saved.updatedAt } : old
+          );
+          return saved;
+        });
+      chain.current = run;
+      return run;
+    },
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["drawings", projectId] });
     },
   });

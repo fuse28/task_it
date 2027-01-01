@@ -12,7 +12,7 @@ import { Optional, Id, Text } from '../common/validation';
 import { TASK_PRIORITIES } from '../project/task/task.dto';
 
 export class PlanTasksDto {
-  @Text(500)
+  @Text(500, { multiline: true })
   goal: string;
 }
 
@@ -23,7 +23,7 @@ export class PlannedTaskDto {
   @Text(200)
   title: string;
 
-  @Text(2000, { optional: true, allowEmpty: true })
+  @Text(2000, { optional: true, allowEmpty: true, multiline: true })
   description?: string;
 
   @Optional()
@@ -45,7 +45,7 @@ export class ChatDto {
   @IsUUID()
   threadId?: string;
 
-  @Text(1500)
+  @Text(1500, { multiline: true })
   message: string;
 }
 

@@ -1,5 +1,5 @@
-import { IsOptional } from 'class-validator';
-import { Id, LIMITS, Text } from '../../common/validation';
+import { IsDateString, IsOptional } from 'class-validator';
+import { Id, LIMITS, Optional, Text } from '../../common/validation';
 
 export class CreateDrawingDto {
   @Id()
@@ -18,4 +18,12 @@ export class UpdateDrawingDto {
 
   @IsOptional()
   data?: unknown;
+
+  /**
+   * The board's updatedAt when the editor loaded or last saved it. If someone else saved in
+   * between, the save is refused (409) instead of silently overwriting their work.
+   */
+  @Optional()
+  @IsDateString({ strict: true })
+  baseUpdatedAt?: string;
 }

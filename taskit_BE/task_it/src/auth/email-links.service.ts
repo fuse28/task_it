@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
+import { RateWindow } from '../common/rate-window';
 import { appUrl, buttonEmail } from '../mail/mail-content';
 
 export type EmailLinkPurpose = 'verify_email' | 'reset_password';
@@ -39,6 +40,9 @@ const LINKS: Record<
 /** Confirmation emails one account can receive per hour (signups + resends). */
 const MAX_CONFIRMATIONS_PER_HOUR = 5;
 
+/** Account emails (confirm + reset) one address can receive per hour. */
+export const emailsPerAddress = new RateWindow(6, 60 * 60_000);
+
 const hash = (token: string) =>
   createHash('sha256').update(token).digest('hex');
 
@@ -70,6 +74,9 @@ export class EmailLinksService {
   ): Promise<boolean> {
     const link = LINKS[purpose];
     const token = randomBytes(32).toString('base64url');
+    // Whatever the route (signup, resend, forgot password) and whoever asks, one address gets
+    // a bounded number of emails, so the app can't be used to flood someone's inbox.
+    if (!emailsPerAddress.tryHit(user.email.toLowerCase())) return false;
     const unused = { userId: user.id, purpose, usedAt: null };
 
     if (purpose === 'verify_email') {
@@ -101,7 +108,9 @@ export class EmailLinksService {
     ]);
 
     const url = appUrl(`${link.path}?token=${token}`);
-    await this.mail.send({
+    // Not awaited: with real SMTP, waiting would make requests for existing addresses
+    // measurably slower than for unknown ones. MailService logs its own failures.
+    void this.mail.send({
       to: user.email,
       subject: link.subject,
       text: `${link.intro}\n\n${link.button}: ${url}\n\n${link.note}`,

@@ -178,6 +178,9 @@ export class AiService {
   /** Step 2: after the user approves, create the tasks with the SAME services the UI uses. */
   async applyPlan(projectId: number, tasks: PlannedTaskDto[], userId: number) {
     await this.projectAccess.assertProjectMember(userId, projectId);
+    // No model call here, but every created task gets embedded for search: count it like an
+    // AI request so it can't be looped to drain the embedding quota.
+    await this.limiter.consume(userId);
     const board = await this.loadBoard(projectId);
 
     if (tasks.some((t) => !board.stages.has(t.stageId))) {

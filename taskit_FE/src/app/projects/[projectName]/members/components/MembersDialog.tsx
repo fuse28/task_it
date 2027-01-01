@@ -42,12 +42,13 @@ export function MembersDialog({
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const { data: currentUser } = useCurrentUser();
-  const { data: invitations = [] } = useInvitations(projectId, open);
+  const isOwner = ownerId === null || ownerId === currentUser?.id;
+  // Pending invitations (with invitee emails) are only shown to, and readable by, the owner.
+  const { data: invitations = [] } = useInvitations(projectId, open && isOwner);
   const invite = useInviteMember(projectId);
   const revoke = useRevokeInvitation(projectId);
   const removeMember = useRemoveMember(projectId);
   const transfer = useTransferOwnership(projectId);
-  const isOwner = ownerId === null || ownerId === currentUser?.id;
 
   function copy(url: string) {
     navigator.clipboard

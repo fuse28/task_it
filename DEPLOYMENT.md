@@ -21,6 +21,7 @@ Target setup: **frontend on Vercel**, **backend in Docker** (Render / Railway / 
 | `GEMINI_MODEL`, `GEMINI_GUARD_MODEL` | optional | Default `gemini-3.5-flash-lite`. |
 | `GEMINI_EMBEDDING_MODEL` | optional | Model for the assistant's search, default `gemini-embedding-2`. Changing it rebuilds each project's search index on its next search. Free tier: roughly 100 requests a minute and 1,000 a day (check AI Studio); indexing sends up to 100 texts per request. |
 | `DB_POOL_SIZE` | optional | Database connections the app may open, default `5` (ignored if `DATABASE_URL` already has `connection_limit`). Neon's free tier allows about 100 in total. |
+| `TRUST_PROXY` | optional | How many proxies sit in front of the API, default `1` in production (the Docker image), `0` otherwise. Render: `1`. Set `0` if the API is reachable directly, or clients can fake their IP to dodge rate limits. |
 | `CHECKPOINT_POOL_SIZE` | optional | Separate connections for the assistant's conversation state, default `2`. |
 | `PORT` | optional | Defaults to 5000 in the image. Render/Railway set it for you. |
 | `RUN_MIGRATIONS` | optional | `true` (default) runs `prisma migrate deploy` on every start. Set `false` to run it as a separate release step. |

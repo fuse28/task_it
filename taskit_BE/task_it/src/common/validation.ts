@@ -26,15 +26,49 @@ export const LIMITS = {
 
 const LONE_SURROGATE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+/**
+ * Always removed: control characters (ANSI escapes, bells...), zero-width spaces, BOMs and
+ * bidi overrides (which make "gnp.exe" display as "exe.png").
+ */
+const ALWAYS_REMOVED = new RegExp(
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point
+  '[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\u200B\\u2060-\\u2064\\uFEFF\\u202A-\\u202E\\u2066-\\u2069]',
+  'g',
+);
+/** Characters that render as nothing: a text made only of these (and spaces) counts as empty. */
+const INVISIBLE = new RegExp(
+  // eslint-disable-next-line no-misleading-character-class -- lists invisible marks on purpose
+  '[\\s\\u00AD\\u034F\\u115F\\u1160\\u180E\\u200C-\\u200F\\u2800\\u3164\\uFFA0\\uFE00-\\uFE0F]',
+  'gu',
+);
 
 /**
- * Postgres rejects NUL bytes and broken UTF-16 (lone surrogates) with a 500, so they are
- * removed before validation, and surrounding whitespace is trimmed so "   " counts as empty.
+ * Cleans user-entered text before validation:
+ * - Unicode-normalized (NFC), so "Café" typed two different ways is the same text;
+ * - lone surrogates (which Postgres rejects with a 500) replaced, control and zero-width
+ *   characters removed;
+ * - single-line fields have line breaks and tabs turned into spaces;
+ * - trimmed, and a text that would render as nothing at all becomes "" (so it counts as empty).
  */
-export function cleanText(value: unknown) {
-  return typeof value === 'string'
-    ? value.replaceAll('\u0000', '').replace(LONE_SURROGATE, '\uFFFD').trim()
-    : value;
+export function cleanText(value: unknown, { multiline = false } = {}) {
+  if (typeof value !== 'string') return value;
+  let text = value
+    .replace(LONE_SURROGATE, '\uFFFD')
+    .normalize('NFC')
+    .replace(ALWAYS_REMOVED, '');
+  if (!multiline) text = text.replace(/[\r\n\t]+/g, ' ');
+  text = text.trim();
+  return text.replace(INVISIBLE, '') === '' ? '' : text;
+}
+
+/** Lower-case, width-folded (NFKC), invisible-free form of a name, for "same name?" checks. */
+export function nameKey(name: string) {
+  return String(cleanText(name))
+    .normalize('NFKC')
+    .replace(INVISIBLE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 /**
@@ -44,21 +78,35 @@ export function cleanText(value: unknown) {
 export const Optional = () => ValidateIf((_o, value) => value !== undefined);
 
 /**
- * A user-entered text field: cleaned, required unless `optional`, non-blank unless
- * `allowEmpty`, and at most `max` characters.
+ * At most `max` UTF-16 code units: what the frontend's maxLength counts and what is stored.
+ * (class-validator's MaxLength counts "a" + U+FE0F as one character, so text could be 3x over.)
+ */
+const MaxUnits = (max: number) =>
+  ValidateBy({
+    name: 'maxUnits',
+    validator: {
+      validate: (v: unknown) => typeof v !== 'string' || v.length <= max,
+      defaultMessage: (args) =>
+        `${args?.property ?? 'text'} must be at most ${max} characters`,
+    },
+  });
+
+/**
+ * A user-entered text field: cleaned (see cleanText), required unless `optional`, non-blank
+ * unless `allowEmpty`, at most `max` characters, and on one line unless `multiline`.
  */
 export function Text(
   max: number,
-  { optional = false, allowEmpty = false } = {},
+  { optional = false, allowEmpty = false, multiline = false } = {},
 ) {
   return applyDecorators(
-    Transform(({ value }) => cleanText(value)),
+    Transform(({ value }) => cleanText(value, { multiline })),
     ...(optional ? [Optional()] : []),
     IsString(),
     ...(allowEmpty
       ? []
       : [IsNotEmpty({ message: '$property must not be empty' })]),
-    MaxLength(max, { message: `$property must be at most ${max} characters` }),
+    MaxUnits(max),
   );
 }
 

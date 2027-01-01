@@ -38,7 +38,7 @@ export async function createFlowDiagram(
 
 export async function updateFlowDiagram(
   id: number,
-  data: { name?: string; data?: FlowDiagramData }
+  data: { name?: string; data?: FlowDiagramData; baseUpdatedAt?: string }
 ): Promise<FlowDiagramDetail> {
   const res = await API.put(`/flow-diagrams/${id}`, data);
   return res.data;

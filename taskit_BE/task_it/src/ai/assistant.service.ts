@@ -82,6 +82,34 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     await this.checkpointer.setup(); // creates the checkpoint tables on first run
   }
 
+  /**
+   * Removes expired conversations together with their saved history (the checkpoint tables
+   * keep every message, including search results quoting board text, so they must not outlive
+   * the thread), plus history whose thread row is gone (a removed member's threads, or a first
+   * message that failed). Runs at most every 10 minutes.
+   */
+  private lastSweep = 0;
+  private async sweepThreads() {
+    if (Date.now() - this.lastSweep < 10 * 60_000) return;
+    this.lastSweep = Date.now();
+    await this.prisma.aiThread.deleteMany({
+      where: { touchedAt: { lt: new Date(Date.now() - THREAD_TTL_MS) } },
+    });
+    // Orphaned history older than a few minutes (younger ones may belong to a run in progress).
+    const orphans = await this.prisma.$queryRaw<{ thread_id: string }[]>`
+      SELECT DISTINCT c.thread_id FROM "public"."checkpoints" c
+      WHERE NOT EXISTS (SELECT 1 FROM "public"."AiThread" t WHERE t."id" = c.thread_id)
+        AND NOT EXISTS (
+          SELECT 1 FROM "public"."checkpoints" r
+          WHERE r.thread_id = c.thread_id
+            AND (r.checkpoint->>'ts')::timestamptz > now() - interval '10 minutes'
+        )
+      LIMIT 500`;
+    for (const { thread_id } of orphans) {
+      await this.checkpointer.deleteThread(thread_id);
+    }
+  }
+
   async onModuleDestroy() {
     await this.checkpointer?.end();
   }
@@ -92,12 +120,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     userId: number,
     projectId: number,
   ): Promise<Thread> {
-    // Expired conversations are removed lazily (cheap indexed delete).
-    await this.prisma.aiThread
-      .deleteMany({
-        where: { touchedAt: { lt: new Date(Date.now() - THREAD_TTL_MS) } },
-      })
-      .catch(() => undefined);
+    await this.sweepThreads().catch(() => undefined);
     const row = await this.prisma.aiThread.findUnique({
       where: { id: threadId },
     });
@@ -134,20 +157,14 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       loadSnapshot: () => loadSnapshot(this.prisma, projectId),
       // A few facts about the project so the scope guard can judge what is on topic for it.
       projectBrief: async () => {
-        const [project, snapshot] = await Promise.all([
-          this.prisma.project.findUnique({
-            where: { id: projectId },
-            select: { name: true, description: true },
-          }),
-          loadSnapshot(this.prisma, projectId),
-        ]);
-        const titles = snapshot.tasks
-          .slice(0, 12)
-          .map((t) => t.title)
-          .join('; ');
+        // Name and description only (the owner controls those). Task titles used to be
+        // included, which let any member write a title that talked the guard into "in scope".
+        const project = await this.prisma.project.findUnique({
+          where: { id: projectId },
+          select: { name: true, description: true },
+        });
         return `Name: ${project?.name}
-Description: ${project?.description ?? '-'}
-Sample task titles: ${titles || '-'}`;
+Description: ${project?.description ?? '-'}`;
       },
       // Always scoped to THIS project: the model cannot choose another project to search.
       searchKnowledge: (query) => this.knowledge.search(projectId, query),
@@ -197,9 +214,9 @@ Sample task titles: ${titles || '-'}`;
       if (!id) throw new Error('new');
       thread = await this.getThread(id, userId, projectId);
     } catch {
+      // Saved only after a successful run, so a failed first message leaves no empty thread.
       id = randomUUID();
       thread = { userId, projectId, touchedAt: Date.now(), pending: new Set() };
-      await this.saveThread(id, thread);
     }
     if (thread.pending.size > 0) {
       // The model is waiting for tool results; a new user message would corrupt the thread.
@@ -248,7 +265,22 @@ Sample task titles: ${titles || '-'}`;
     await this.limiter.consume(userId);
     await this.usage.assertWithinBudget(userId);
 
+    // Claim the decision atomically: of two simultaneous "approve" and "decline" requests only
+    // one may resume the run (both used to, reporting opposite outcomes).
     const pendingIds = [...thread.pending];
+    const claimed = await this.prisma.aiThread.updateMany({
+      where: {
+        id: threadId,
+        userId,
+        projectId,
+        // pendingIds is never empty here, so "has all of them" also means "still pending".
+        pending: { hasEvery: pendingIds },
+      },
+      data: { pending: [] },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('These changes were already decided.');
+    }
     const tracker = new UsageTracker();
     try {
       const result = await this.graphFor(projectId, userId).invoke(
@@ -280,6 +312,10 @@ Sample task titles: ${titles || '-'}`;
       return { ...out, results };
     } catch (error) {
       this.logger.error(`resume failed: ${(error as Error).message}`);
+      // The run didn't complete: put the decision back so the user can try again.
+      await this.prisma.aiThread
+        .updateMany({ where: { id: threadId }, data: { pending: pendingIds } })
+        .catch(() => undefined);
       throw toAiException(error);
     } finally {
       await this.usage.record(userId, tracker);

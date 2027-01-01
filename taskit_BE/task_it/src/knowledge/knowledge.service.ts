@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { RateWindow } from '../common/rate-window';
 import { PrismaService } from '../prisma/prisma.service';
 import { chunkText } from './chunking';
 import { EmbeddingsService, RELEVANCE_THRESHOLD } from './embeddings.service';
@@ -35,7 +36,11 @@ interface DesiredChunk {
   content: string;
 }
 
-const REINDEX_DEBOUNCE_MS = 2000;
+const REINDEX_DEBOUNCE_MS = 3000;
+/** Tasks handled per flush (their chunks go out in batched requests of up to 100 texts). */
+const MAX_TASKS_PER_FLUSH = 50;
+/** Texts one project may send for embedding per hour; the rest wait for the next hour. */
+const embedBudget = new RateWindow(400, 60 * 60_000);
 
 const keyOf = (c: {
   sourceType: string;
@@ -57,7 +62,13 @@ const keyOf = (c: {
 export class KnowledgeService {
   private readonly logger = new Logger(KnowledgeService.name);
   private readonly cache = new Map<number, CachedChunk[]>(); // projectId -> loaded vectors
-  private readonly timers = new Map<number, NodeJS.Timeout>();
+  /** Tasks whose index is out of date, waiting for the next flush. */
+  private readonly dirty = new Set<number>();
+  private flushTimer?: NodeJS.Timeout;
+  private flushing: Promise<unknown> = Promise.resolve();
+  private pausedUntil = 0;
+  /** Consecutive failed attempts per task, for the retry backoff. */
+  private readonly failures = new Map<number, number>();
   private readonly projectIndexing = new Map<number, Promise<unknown>>();
 
   constructor(
@@ -141,17 +152,10 @@ export class KnowledgeService {
     return { projectId: task.stage.section.projectId, chunks };
   }
 
-  /**
-   * Bring the index of one task up to date. Unchanged chunks are kept (so we do not pay to
-   * re-embed them), changed or removed ones are replaced.
-   */
+  /** Brings one task's index up to date now (goes through the same queue as edits). */
   async reindexTask(taskId: number) {
-    const plan = await this.planTask(taskId);
-    if (!plan) return { added: 0, removed: 0 }; // task deleted; rows are removed by cascade
-    const vectors = await this.embeddings.embed(
-      plan.toAdd.map((c) => c.content),
-    );
-    return this.applyPlan(plan, vectors);
+    this.dirty.add(taskId);
+    await this.flush();
   }
 
   /** Works out what changed for one task, without calling the embedding API yet. */
@@ -192,52 +196,165 @@ export class KnowledgeService {
     return { projectId: desired.projectId, taskId, removeIds, toAdd };
   }
 
-  /** Saves one task's new chunks (with their vectors) and removes the outdated ones. */
+  /**
+   * Saves one task's new chunks (with their vectors) and removes the outdated ones.
+   *
+   * Embedding takes seconds, and the task or a comment may change or be deleted meanwhile, so
+   * only chunks that are still exactly what the task looks like NOW are inserted. Otherwise a
+   * comment deleted during the call (or an older text) could be put back into the index.
+   */
   private async applyPlan(
     { projectId, taskId, removeIds, toAdd }: TaskPlan,
     vectors: number[][],
   ) {
-    await this.prisma.$transaction([
-      this.prisma.knowledgeChunk.deleteMany({
-        where: { id: { in: removeIds } },
-      }),
-      this.prisma.knowledgeChunk.createMany({
-        data: toAdd.map((c, i) => ({
-          projectId,
-          taskId,
-          sourceType: c.sourceType,
-          sourceId: c.sourceId,
-          ordinal: c.ordinal,
-          content: c.content,
-          contentHash: c.contentHash,
-          embeddingModel: this.embeddings.model,
-          embedding: vectors[i],
-        })),
-      }),
-    ]);
+    const current = await this.desiredChunks(taskId);
+    const stillWanted = new Set(
+      (current?.chunks ?? []).map((c) =>
+        keyOf({ ...c, contentHash: this.hash(c.content) }),
+      ),
+    );
+    const rows = toAdd
+      .map((c, i) => ({ c, vector: vectors[i] }))
+      .filter(({ c }) => stillWanted.has(keyOf(c)));
+
+    await this.prisma
+      .$transaction([
+        this.prisma.knowledgeChunk.deleteMany({
+          where: { id: { in: removeIds } },
+        }),
+        this.prisma.knowledgeChunk.createMany({
+          data: rows.map(({ c, vector }) => ({
+            projectId,
+            taskId,
+            sourceType: c.sourceType,
+            sourceId: c.sourceId,
+            ordinal: c.ordinal,
+            content: c.content,
+            contentHash: c.contentHash,
+            embeddingModel: this.embeddings.model,
+            embedding: vector,
+          })),
+        }),
+      ])
+      .catch((error: { code?: string }) => {
+        // The task was deleted between the check and the insert: nothing to index.
+        if (error?.code !== 'P2003') throw error;
+      });
 
     this.cache.delete(projectId);
-    return { added: toAdd.length, removed: removeIds.length };
+    return { added: rows.length, removed: removeIds.length };
   }
 
   /**
    * Called whenever a task or comment changes. Fire-and-forget: saving a task must never fail
-   * or slow down because of the AI index. Rapid edits are merged by a short debounce.
+   * or slow down because of the AI index.
+   *
+   * Changed tasks go into one shared queue that is flushed a few seconds later with a single
+   * batched embedding request for all of them (one request per task used to let any member
+   * burn through the app-wide quota). Flushes run one at a time, so two re-indexes of the same
+   * task can never overlap and put old text back.
    */
   scheduleReindexTask(taskId: number) {
-    const pending = this.timers.get(taskId);
-    if (pending) clearTimeout(pending);
-    this.timers.set(
-      taskId,
-      setTimeout(() => {
-        this.timers.delete(taskId);
-        this.reindexTask(taskId).catch((error) =>
-          this.logger.warn(
-            `Reindex of task ${taskId} failed: ${(error as Error).message}`,
-          ),
-        );
-      }, REINDEX_DEBOUNCE_MS),
+    this.dirty.add(taskId);
+    this.scheduleFlush(REINDEX_DEBOUNCE_MS);
+  }
+
+  private scheduleFlush(delayMs: number) {
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = undefined;
+      this.flush().catch((error) =>
+        this.logger.warn(`Index update failed: ${(error as Error).message}`),
+      );
+    }, delayMs);
+  }
+
+  /** Processes the queue. Concurrent calls wait for the running flush, then run again. */
+  private async flush(): Promise<void> {
+    const previous = this.flushing;
+    const run = previous.then(() => this.flushOnce());
+    this.flushing = run.catch(() => undefined);
+    return run;
+  }
+
+  private async flushOnce() {
+    if (Date.now() < this.pausedUntil) {
+      this.scheduleFlush(this.pausedUntil - Date.now());
+      return;
+    }
+    const ids = [...this.dirty].slice(0, MAX_TASKS_PER_FLUSH);
+    ids.forEach((id) => this.dirty.delete(id));
+    if (this.dirty.size) this.scheduleFlush(REINDEX_DEBOUNCE_MS);
+    if (!ids.length) return;
+
+    const plans: TaskPlan[] = [];
+    for (const id of ids) {
+      const plan = await this.planTask(id);
+      if (!plan) continue; // task deleted; its rows went with it (cascade)
+      // Outdated text leaves the index BEFORE the (slow, fallible) embedding call: if that
+      // fails, the new text is just "not searchable yet", never "still the old version".
+      if (plan.removeIds.length) {
+        await this.prisma.knowledgeChunk.deleteMany({
+          where: { id: { in: plan.removeIds } },
+        });
+        this.cache.delete(plan.projectId);
+        plan.removeIds = [];
+      }
+      if (!plan.toAdd.length) continue;
+      // Per-project cap on embedded texts, so one project can't use up the shared quota.
+      if (!embedBudget.isLimited(String(plan.projectId))) {
+        plan.toAdd.forEach(() => embedBudget.hit(String(plan.projectId)));
+        plans.push(plan);
+      } else {
+        this.retryLater([id], 'project hourly embedding budget reached');
+      }
+    }
+    if (!plans.length) return;
+
+    let vectors: number[][];
+    try {
+      vectors = await this.embeddings.embed(
+        plans.flatMap((p) => p.toAdd.map((c) => c.content)),
+      );
+    } catch (error) {
+      const message = (error as Error).message;
+      // A daily quota won't come back for a while; don't keep hammering the API.
+      if (/per day|daily/i.test(message))
+        this.pausedUntil = Date.now() + 60 * 60_000;
+      this.retryLater(
+        plans.map((p) => p.taskId),
+        message,
+      );
+      return;
+    }
+    let offset = 0;
+    for (const plan of plans) {
+      await this.applyPlan(
+        plan,
+        vectors.slice(offset, (offset += plan.toAdd.length)),
+      );
+      this.failures.delete(plan.taskId);
+    }
+  }
+
+  /** Puts tasks back in the queue with a growing delay (1, 2, 4 ... up to 30 minutes). */
+  private retryLater(taskIds: number[], reason: string) {
+    let worst = 0;
+    for (const id of taskIds) {
+      const attempts = (this.failures.get(id) ?? 0) + 1;
+      this.failures.set(id, attempts);
+      worst = Math.max(worst, attempts);
+      this.dirty.add(id);
+    }
+    const delay = Math.min(60_000 * 2 ** (worst - 1), 30 * 60_000);
+    this.logger.warn(
+      `Index update for ${taskIds.length} task(s) postponed ${Math.round(delay / 1000)}s: ${reason}`,
     );
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = undefined;
+    }
+    this.scheduleFlush(delay);
   }
 
   /**
@@ -356,10 +473,32 @@ export class KnowledgeService {
         })
       ).map((t) => t.id),
     );
-    if (alive.size < new Set(candidates.map((h) => h.taskId)).size) {
-      this.cache.delete(projectId); // reload without the deleted tasks next time
+    // Same for comments: a comment deleted a moment ago must not be quoted either.
+    const commentIds = [
+      ...new Set(
+        candidates
+          .filter((h) => h.sourceType === 'comment')
+          .map((h) => h.sourceId),
+      ),
+    ];
+    const liveComments = new Set(
+      commentIds.length
+        ? (
+            await this.prisma.comment.findMany({
+              where: { id: { in: commentIds } },
+              select: { id: true },
+            })
+          ).map((c) => c.id)
+        : [],
+    );
+    const isLive = (h: (typeof candidates)[number]) =>
+      alive.has(h.taskId) &&
+      (h.sourceType !== 'comment' || liveComments.has(h.sourceId));
+    const live = candidates.filter(isLive);
+    if (live.length < candidates.length) {
+      this.cache.delete(projectId); // reload without the deleted content next time
     }
-    return candidates.filter((h) => alive.has(h.taskId)).slice(0, k);
+    return live.slice(0, k);
   }
 
   /** Drops the cached vectors of a project, e.g. after a task was deleted. */

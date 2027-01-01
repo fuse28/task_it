@@ -25,7 +25,15 @@ interface MentionSegment {
   value: string;
 }
 
-export function splitMentionSegments(content: string): MentionSegment[] {
+/**
+ * Splits comment text into plain text and mention chips. With `mentioned` (the people the
+ * server recorded as mentioned), a token for anyone else is shown as plain "@text", and a
+ * chip always shows the person's real name, not whatever label was typed into the token.
+ */
+export function splitMentionSegments(
+  content: string,
+  mentioned?: { id: number; name?: string | null; email: string }[]
+): MentionSegment[] {
   const segments: MentionSegment[] = [];
   let lastIndex = 0;
 
@@ -34,7 +42,9 @@ export function splitMentionSegments(content: string): MentionSegment[] {
     if (index > lastIndex) {
       segments.push({ type: "text", value: content.slice(lastIndex, index) });
     }
-    segments.push({ type: "mention", value: match[1] });
+    const person = mentioned?.find((m) => m.id === Number(match[2]));
+    if (mentioned && !person) segments.push({ type: "text", value: `@${match[1]}` });
+    else segments.push({ type: "mention", value: person ? person.name || person.email : match[1] });
     lastIndex = index + match[0].length;
   }
 

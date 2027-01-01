@@ -69,7 +69,7 @@ export function CommentItem({
           </span>
         </div>
         <p className="mt-0.5 whitespace-pre-wrap text-sm text-foreground">
-          {splitMentionSegments(comment.content).map((segment, i) =>
+          {splitMentionSegments(comment.content, comment.mentions).map((segment, i) =>
             segment.type === "mention" ? (
               <span key={i} className="rounded bg-primary/10 px-1 font-medium text-primary">
                 @{segment.value}

@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { ThrottlerException } from '@nestjs/throttler';
 import { Prisma } from '../../../generated/prisma';
 
 interface NormalizedError {
@@ -120,6 +121,32 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message:
           "This action isn't available right now. Please refresh the page and try again.",
         code: 'ROUTE_NOT_FOUND',
+      };
+    }
+
+    // 0b) Rate limits: the library's text ("ThrottlerException: Too Many Requests") is internal.
+    if (exception instanceof ThrottlerException) {
+      return {
+        status: 429,
+        error: STATUS_TEXT[429] ?? 'Too Many Requests',
+        message: 'Too many requests. Please wait a moment and try again.',
+      };
+    }
+    // 0c) Unparseable JSON: the parser's message quotes part of the body back.
+    const parseFailure = exception as { type?: string; cause?: unknown };
+    if (
+      parseFailure?.type === 'entity.parse.failed' ||
+      (exception instanceof HttpException &&
+        exception.getStatus() === 400 &&
+        (parseFailure.cause instanceof SyntaxError ||
+          /is not valid JSON|in JSON at position|Unexpected (token|end of JSON)/.test(
+            exception.message,
+          )))
+    ) {
+      return {
+        status: 400,
+        error: STATUS_TEXT[400],
+        message: 'The request body is not valid JSON.',
       };
     }
 

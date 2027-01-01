@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useForm } from "react-hook-form";
+import { getErrorMessage } from "@/lib/errors";
 
 export default function CreateProjectModal({
   visible,
@@ -31,6 +32,7 @@ export default function CreateProjectModal({
     handleSubmit,
     formState: { errors },
     reset,
+    setError,
   } = useForm<FormValues>({
     defaultValues: {
       projectName: "",
@@ -48,7 +50,8 @@ export default function CreateProjectModal({
       setVisible(false);
       reset();
     } catch (err) {
-      console.error("Failed to create project:", err);
+      // Show why (duplicate name, too long, server down...), instead of failing silently.
+      setError("root", { message: getErrorMessage(err, "Couldn't create the project. Please try again.") });
     }
   };
 
@@ -67,8 +70,11 @@ export default function CreateProjectModal({
                 <Input
                   id="projectName"
                   placeholder="Project Name"
+                  maxLength={100}
                   {...register("projectName", {
                     required: "Project Name is required",
+                    validate: (v) => v.trim() !== "" || "Project Name is required",
+                    maxLength: { value: 100, message: "Name must be at most 100 characters" },
                   })}
                 />
                 {errors.projectName && (
@@ -82,9 +88,20 @@ export default function CreateProjectModal({
                 <Input
                   id="projectDescription"
                   placeholder="project description"
-                  {...register("projectDescription")}
+                  maxLength={2000}
+                  {...register("projectDescription", {
+                    maxLength: { value: 2000, message: "Description must be at most 2000 characters" },
+                  })}
                 />
               </div>
+              {errors.projectDescription && (
+                <p className="text-sm text-destructive">{errors.projectDescription.message}</p>
+              )}
+              {errors.root && (
+                <p role="alert" className="text-sm text-destructive">
+                  {errors.root.message}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
                 You&apos;re added automatically. Invite teammates by email from the project page.
               </p>

@@ -27,6 +27,7 @@ export class CommentService {
       taskId,
     );
     await this.projectAccess.assertAllMembers(projectId, mentionedUserIds);
+    content = await this.normalizeMentions(content, mentionedUserIds);
     const created = await this.prisma.comment.create({
       data: {
         taskId,
@@ -41,6 +42,28 @@ export class CommentService {
     });
     this.knowledge.scheduleReindexTask(taskId); // comments are searchable by the AI assistant
     return created;
+  }
+
+  /**
+   * Mention tokens ("@[Label](id)") render as chips. A token for someone who isn't in
+   * `mentionedUserIds` (already checked to be project members) becomes plain "@Label" text, and
+   * a real one gets the person's actual name, so nobody can forge a chip like "@[Admin](999)".
+   */
+  private async normalizeMentions(content: string, mentionedUserIds: number[]) {
+    const people = mentionedUserIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: mentionedUserIds } },
+          select: { id: true, name: true, email: true },
+        })
+      : [];
+    const nameOf = new Map(people.map((p) => [p.id, p.name || p.email]));
+    return content.replace(
+      /@\[([^\]]+)\]\((\d+)\)/g,
+      (_token, label: string, id: string) => {
+        const name = nameOf.get(Number(id));
+        return name ? `@[${name.replace(/[[\]()]/g, '')}](${id})` : `@${label}`;
+      },
+    );
   }
 
   /** The comment, if `userId` wrote it and is still on the project. */
@@ -65,6 +88,7 @@ export class CommentService {
   ) {
     const { comment, projectId } = await this.findOwn(id, userId, 'edit');
     await this.projectAccess.assertAllMembers(projectId, mentionedUserIds);
+    content = await this.normalizeMentions(content, mentionedUserIds);
 
     const updated = await this.prisma.comment.update({
       where: { id },

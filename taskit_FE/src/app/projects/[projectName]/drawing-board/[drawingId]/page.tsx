@@ -18,6 +18,7 @@ import {
   useDeleteDrawing,
 } from "../hooks/useDrawings";
 import { ArrowLeftIcon, CheckIcon, Trash2Icon } from "lucide-react";
+import { getStatus } from "@/lib/errors";
 import { notifyError } from "@/lib/notify";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -44,6 +45,9 @@ export default function DrawingEditorPage() {
   const dirty = useRef(false);
   const retryDelay = useRef(RETRY_MIN_MS);
   const failedBefore = useRef(false);
+  // Set when someone else saved this board meanwhile: autosave stops until the page is reloaded,
+  // so we never overwrite their work.
+  const conflict = useRef(false);
   const [status, setStatus] = useState<SaveStatus>("saved");
   const { mutate: saveDrawing } = updateDrawing;
   // Loading can fail (unreadable saved data). `loadAttempt` re-runs it; `startBlank` replaces the data on purpose.
@@ -54,7 +58,7 @@ export default function DrawingEditorPage() {
     (target: ReturnType<typeof createTLStore>) => {
       if (saveTimeout.current) clearTimeout(saveTimeout.current);
       saveTimeout.current = null;
-      if (!dirty.current) return;
+      if (!dirty.current || conflict.current) return;
       dirty.current = false;
       setStatus("saving");
       saveDrawing(
@@ -68,6 +72,11 @@ export default function DrawingEditorPage() {
           onError: (error) => {
             dirty.current = true;
             setStatus("error");
+            if (getStatus(error) === 409) {
+              conflict.current = true;
+              notifyError(error, "Someone else changed this whiteboard. Reload the page.");
+              return;
+            }
             // Tell the user once, not on every retry.
             if (!failedBefore.current) {
               failedBefore.current = true;

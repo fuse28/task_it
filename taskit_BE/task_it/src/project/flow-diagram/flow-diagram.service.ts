@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProjectAccessService } from '../project-access.service';
 import { CreateFlowDiagramDto, UpdateFlowDiagramDto } from './flow-diagram.dto';
@@ -85,13 +89,26 @@ export class FlowDiagramService {
   async update(id: number, dto: UpdateFlowDiagramDto, userId: number) {
     await this.projectAccess.assertFlowDiagramMember(userId, id);
     if (dto.data !== undefined) assertDiagramData(dto.data);
-    return this.prisma.flowDiagram.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.data !== undefined ? { data: dto.data as object } : {}),
-      },
-    });
+    const data = {
+      ...(dto.name !== undefined ? { name: dto.name } : {}),
+      ...(dto.data !== undefined ? { data: dto.data as object } : {}),
+    };
+    if (dto.data !== undefined && dto.baseUpdatedAt) {
+      // Compare-and-set on updatedAt: only saves on top of the version the editor had.
+      const saved = await this.prisma.flowDiagram.updateMany({
+        where: { id, updatedAt: new Date(dto.baseUpdatedAt) },
+        data,
+      });
+      if (saved.count === 0) {
+        throw new ConflictException({
+          message:
+            'Someone else changed this diagram while you were editing. Reload the page to see their changes; your latest edits were not saved.',
+          code: 'BOARD_CHANGED',
+        });
+      }
+      return this.prisma.flowDiagram.findUniqueOrThrow({ where: { id } });
+    }
+    return this.prisma.flowDiagram.update({ where: { id }, data });
   }
 
   async delete(id: number, userId: number) {

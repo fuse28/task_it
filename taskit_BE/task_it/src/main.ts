@@ -21,7 +21,15 @@ async function bootstrap() {
 
   // Hosts like Render put one proxy in front of the app. Trusting it makes req.ip the visitor's
   // address, so rate limits apply per visitor and not to everyone at once.
-  app.set('trust proxy', 1);
+  // TRUST_PROXY = number of proxies in front of the app (Render: 1). Without a proxy, trusting
+  // X-Forwarded-For would let anyone pick their own IP and dodge the rate limits.
+  app.set(
+    'trust proxy',
+    Number(
+      process.env.TRUST_PROXY ??
+        (process.env.NODE_ENV === 'production' ? 1 : 0),
+    ),
+  );
 
   // Small bodies everywhere (an unauthenticated 1 MB body with many keys used to tie up the
   // server for seconds). Only saving a whiteboard or diagram needs large JSON.

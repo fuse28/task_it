@@ -35,10 +35,35 @@ export class ProjectAccessService {
       select: { ownerId: true },
     });
     if (!project) throw new NotFoundException('Project not found');
-    if (project.ownerId !== null && project.ownerId !== userId) {
+    const ownerId = project.ownerId ?? (await this.claimOwner(projectId));
+    if (ownerId !== userId) {
       throw new ForbiddenException('Only the project owner can do this');
     }
     return projectId;
+  }
+
+  /**
+   * An owner-less project (from before owners existed, or whose owner account is gone) gets the
+   * longest-standing member as owner, the same rule the migration used. Deterministic, so the
+   * first member to click something can't grab it.
+   */
+  private async claimOwner(projectId: number) {
+    const [first] = await this.prisma.user.findMany({
+      where: { projects: { some: { id: projectId } } },
+      orderBy: { id: 'asc' },
+      select: { id: true },
+      take: 1,
+    });
+    if (!first) return null;
+    await this.prisma.project.updateMany({
+      where: { id: projectId, ownerId: null },
+      data: { ownerId: first.id },
+    });
+    const { ownerId } = await this.prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      select: { ownerId: true },
+    });
+    return ownerId;
   }
 
   async assertSectionMember(userId: number, sectionId: number) {

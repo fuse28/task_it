@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,9 +11,27 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { userSelect } from '../../common/selects';
 import { MailService } from '../../mail/mail.service';
 import { appUrl, buttonEmail, escapeHtml } from '../../mail/mail-content';
+import { RateWindow } from '../../common/rate-window';
 import { ProjectAccessService } from '../project-access.service';
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Invitations one person can send per hour. */
+const invitesPerInviter = new RateWindow(20, 60 * 60_000);
+/** Invitations one address can receive per hour, from any project. */
+const invitesPerAddress = new RateWindow(5, 60 * 60_000);
+/** Minimum gap before re-sending an invitation to the same address for the same project. */
+const resendCooldown = new RateWindow(1, 10 * 60_000);
+
+/**
+ * Text for an email, with anything that looks like a web address broken up so mail clients
+ * don't make it clickable ("evil.example/reset" becomes "evil[.]example/reset").
+ */
+function unlinked(text: string) {
+  return text
+    .replace(/\b(https?|ftp):\/\//gi, '$1[:]//')
+    .replace(/([\p{L}\p{N}-])\.(?=\p{L}{2,})/gu, '$1[.]');
+}
 
 const hashToken = (token: string) =>
   createHash('sha256').update(token).digest('hex');
@@ -35,6 +55,23 @@ export class InvitationService {
   ) {
     await this.projectAccess.assertProjectOwner(inviter.id, projectId);
     const email = rawEmail.trim().toLowerCase();
+
+    // Limits per person and per address (not per IP), so invitations can't be used to spam.
+    if (invitesPerInviter.isLimited(String(inviter.id))) {
+      throw new HttpException(
+        "You've sent a lot of invitations in the last hour. Please try again later.",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    if (
+      invitesPerAddress.isLimited(email) ||
+      resendCooldown.isLimited(`${projectId}:${email}`)
+    ) {
+      throw new HttpException(
+        'An invitation was sent to this address a few minutes ago. Please wait before sending another.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
 
     const alreadyMember = await this.prisma.project.findFirst({
       where: {
@@ -65,14 +102,20 @@ export class InvitationService {
       update: data,
     });
 
+    invitesPerInviter.hit(String(inviter.id));
+    invitesPerAddress.hit(email);
+    resendCooldown.hit(`${projectId}:${email}`);
+
     const url = this.inviteUrl(token);
-    const who = inviter.name || inviter.email;
+    // Names are typed by the inviter; keep them from turning into clickable links in the email.
+    const who = unlinked(inviter.name || inviter.email);
+    const projectName = unlinked(project.name);
     const emailSent = await this.mail.send({
       to: email,
-      subject: `${who} invited you to "${project.name}" on TaskIt`,
-      text: `${who} invited you to join the project "${project.name}" on TaskIt.\n\nAccept the invitation: ${url}\n\nThis link works for 7 days. Sign in (or sign up) with ${email} to accept.`,
+      subject: `${who} invited you to "${projectName}" on TaskIt`,
+      text: `${who} invited you to join the project "${projectName}" on TaskIt.\n\nAccept the invitation: ${url}\n\nThis link works for 7 days. Sign in (or sign up) with ${email} to accept.`,
       html: buttonEmail({
-        intro: `<strong>${escapeHtml(who)}</strong> invited you to join the project <strong>${escapeHtml(project.name)}</strong> on TaskIt.`,
+        intro: `<strong>${escapeHtml(who)}</strong> invited you to join the project <strong>${escapeHtml(projectName)}</strong> on TaskIt.`,
         button: 'Accept invitation',
         url,
         note: `This link works for 7 days. Sign in or sign up with <strong>${escapeHtml(email)}</strong> to accept.`,
@@ -88,8 +131,9 @@ export class InvitationService {
     };
   }
 
+  /** Owner only: pending invitations show other people's email addresses. */
   async list(projectId: number, userId: number) {
-    await this.projectAccess.assertProjectMember(userId, projectId);
+    await this.projectAccess.assertProjectOwner(userId, projectId);
     return this.prisma.projectInvitation.findMany({
       where: { projectId, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
@@ -198,6 +242,9 @@ export class InvitationService {
       await tx.projectInvitation.deleteMany({
         where: { projectId, invitedById: memberId },
       });
+      // Their assistant conversations here go too: pending proposals must not apply after a
+      // re-invite, and the history quotes project data. (Saved history is swept afterwards.)
+      await tx.aiThread.deleteMany({ where: { projectId, userId: memberId } });
       await tx.project.update({
         where: { id: projectId },
         data: { team: { disconnect: { id: memberId } } },

@@ -54,6 +54,7 @@ import {
 import { ShapePicker } from "../components/ShapePicker";
 import { CustomShapeDialog, normalizePoints } from "../components/CustomShapeDialog";
 import { ArrowLeftIcon, GridIcon, ShapesIcon, Trash2Icon, XIcon } from "lucide-react";
+import { getStatus } from "@/lib/errors";
 import { notifyError } from "@/lib/notify";
 
 const nodeTypes = { step: FlowStepNode };
@@ -93,6 +94,7 @@ export default function FlowDiagramEditorPage() {
 
   const { data: diagram, isLoading, isError, error, refetch, isRefetching } = useFlowDiagram(id);
   const updateDiagram = useUpdateFlowDiagram(id, diagram?.projectId ?? 0);
+  const conflict = useRef(false);
   const deleteDiagram = useDeleteFlowDiagram(diagram?.projectId ?? 0);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
@@ -183,9 +185,17 @@ export default function FlowDiagramEditorPage() {
         markerStart: e.markerStart,
         data: e.data,
       }));
+      if (conflict.current) return;
       updateDiagram.mutate(
         { data: { nodes: serializableNodes as Node[], edges: serializableEdges as Edge[] } },
-        { onError: (error) => notifyError(error, "Failed to save changes") }
+        {
+          onError: (error) => {
+            if (conflict.current) return;
+            // Someone else saved meanwhile: stop autosaving so we never overwrite their work.
+            if (getStatus(error) === 409) conflict.current = true;
+            notifyError(error, "Failed to save changes");
+          },
+        }
       );
     }, 800);
     return () => {
